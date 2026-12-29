@@ -39,7 +39,7 @@ export const BADGES: BadgeDef[] = [
   {
     id: 'iron_wall',
     name: 'Iron Wall',
-    description: 'Endure deep into battle (Round 6+ or victory) with 0 exhausts.',
+    description: 'Endure deep into battle (Round 12+) with 0 exhausts.',
     color: '#10b981',
     icon: 'shield',
   },
@@ -107,7 +107,7 @@ function meetsBadgeCondition(
     case 'iron_wall':
       return (
         stats.exhausts === 0 &&
-        (room.round >= 6 || room.history.length >= 1) &&
+        room.round >= 12 &&
         (stats.kills >= 1 || stats.loot >= 2 || stats.crits >= 1)
       );
     case 'first_to_fall':

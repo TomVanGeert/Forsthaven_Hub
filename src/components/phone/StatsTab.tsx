@@ -31,7 +31,7 @@ function getProgressHint(badgeId: string, player: Player, room: RoomState): stri
     case 'iron_wall':
       return stats.exhausts > 0
         ? 'Exhausted this session'
-        : `Round ${room.round}/6 (0 exhausts)`;
+        : `Round ${room.round}/12 (0 exhausts)`;
     case 'first_to_fall':
       return `${stats.exhausts}/1 exhaust`;
     case 'slayer':
