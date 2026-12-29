@@ -517,8 +517,8 @@ export const Lobby: React.FC<LobbyProps> = ({
                   Start a War Room
                 </h2>
                 <p className="mt-2 text-sm text-[var(--fh-text-muted)]">
-                  Generate a shareable room code and QR seal for your table. Opens straight into the
-                  full-screen TV Host board.
+                  Forge a shareable room code, then walk through a quick setup for your scenario,
+                  party, outpost &amp; QR seal.
                 </p>
               </div>
 

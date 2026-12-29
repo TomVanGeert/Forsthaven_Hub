@@ -46,6 +46,7 @@ import {
 import { AtmosphereCanvas } from './components/AtmosphereCanvas';
 import { FrosthavenCrest } from './components/Icons';
 import { ErrorAlertCard, Lobby, type AppErrorDisplay } from './components/Lobby';
+import { OnboardingWizard } from './components/OnboardingWizard';
 import { PhoneView } from './components/phone/PhoneView';
 import { QrModal } from './components/QrModal';
 import { RosterEditor } from './components/RosterEditor';
@@ -62,6 +63,7 @@ const PREFER_LOCAL_KEY = 'frosthaven:prefer-local';
 const LOBBY_THEME_KEY = 'frosthaven:lobby-theme';
 const ROLE_KEY_PREFIX = 'frosthaven:role:';
 const ACTIVE_PLAYER_PREFIX = 'frosthaven:active-player:';
+const ONBOARDED_PREFIX = 'frosthaven:onboarded:';
 const VALID_THEMES: readonly TVThemeId[] = ['glacial', 'hearth', 'cartography', 'nightfall'];
 
 function parseHashRoute(hash: string): ParsedRoute {
@@ -295,6 +297,7 @@ export function App(): React.ReactElement {
   const [activePlayerId, setActivePlayerIdState] = useState<string>('');
   const [qrOpen, setQrOpen] = useState<boolean>(false);
   const [rosterOpen, setRosterOpen] = useState<boolean>(false);
+  const [onboardingRoomCode, setOnboardingRoomCode] = useState<string | null>(null);
   const [busyAction, setBusyAction] = useState<string | null>(null);
   const [errorState, setErrorState] = useState<AppErrorDisplay | null>(null);
   const [recentRooms, setRecentRooms] = useState<RecentRoom[]>(() => getRecentRooms());
@@ -356,6 +359,7 @@ export function App(): React.ReactElement {
       } else {
         setQrOpen(false);
         setRosterOpen(false);
+        setOnboardingRoomCode(null);
         refreshRecentRooms();
       }
     };
@@ -514,6 +518,7 @@ export function App(): React.ReactElement {
   const handleLeaveRoom = useCallback(() => {
     setQrOpen(false);
     setRosterOpen(false);
+    setOnboardingRoomCode(null);
     setErrorState(null);
     window.location.hash = '#/';
     refreshRecentRooms();
@@ -611,6 +616,10 @@ export function App(): React.ReactElement {
             (prev) => ({ ...prev, theme: lobbyTheme }),
             useLocal,
           );
+        }
+
+        if (result.created && readStorage(`${ONBOARDED_PREFIX}${result.room.roomCode}`) !== 'true') {
+          setOnboardingRoomCode(result.room.roomCode);
         }
 
         setSyncMode(result.mode);
@@ -849,6 +858,24 @@ export function App(): React.ReactElement {
     },
     [handleMutate],
   );
+
+  const handleCompleteOnboarding = useCallback(
+    (mutator: (prev: RoomState) => RoomState) => {
+      if (room?.roomCode) {
+        writeStorage(`${ONBOARDED_PREFIX}${room.roomCode}`, 'true');
+      }
+      setOnboardingRoomCode(null);
+      handleMutate(mutator);
+    },
+    [room?.roomCode, handleMutate],
+  );
+
+  const handleSkipOnboarding = useCallback(() => {
+    if (room?.roomCode) {
+      writeStorage(`${ONBOARDED_PREFIX}${room.roomCode}`, 'true');
+    }
+    setOnboardingRoomCode(null);
+  }, [room?.roomCode]);
 
   const handleExportJson = useCallback(() => {
     if (!room) return;
@@ -1123,6 +1150,17 @@ export function App(): React.ReactElement {
         onClose={() => setRosterOpen(false)}
         players={room.players}
         onSave={handleSaveRoster}
+      />
+
+      <OnboardingWizard
+        open={onboardingRoomCode === room.roomCode}
+        room={room}
+        syncMode={syncMode}
+        onComplete={handleCompleteOnboarding}
+        onSkip={handleSkipOnboarding}
+        onOpenPhoneHere={
+          role === 'tv' ? () => handleSwitchRole('phone') : undefined
+        }
       />
     </>
   );
