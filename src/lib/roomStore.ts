@@ -612,21 +612,45 @@ export function generateRoomCode(): string {
 }
 
 /**
- * Normalizes user-entered room codes to uppercase `[A-Z0-9-]` (max 16 chars).
+ * Normalizes user-entered room codes (or pasted join URLs) to uppercase `[A-Z0-9-]` (max 16 chars).
  */
 export function normalizeRoomCode(code: string): string {
-  return code
-    .trim()
+  const trimmed = code.trim();
+  const urlMatch = trimmed.match(/\/room\/([^/?#]+)/i);
+  let raw = trimmed;
+  if (urlMatch?.[1]) {
+    try {
+      raw = decodeURIComponent(urlMatch[1]);
+    } catch {
+      raw = urlMatch[1];
+    }
+  }
+  const cleaned = raw
     .toUpperCase()
     .replace(/[\s_]+/g, '-')
     .replace(/[^A-Z0-9-]/g, '')
     .replace(/-{2,}/g, '-')
-    .replace(/^-+|-+$/g, '')
-    .slice(0, 16);
+    .replace(/^-+|-+$/g, '');
+  const missingHyphen = cleaned.match(/^FH([23456789ABCDEFGHJKLMNPQRSTUVWXYZ]{6})$/);
+  if (missingHyphen) {
+    return `FH-${missingHyphen[1]}`;
+  }
+  return cleaned.slice(0, 16);
+}
+
+/**
+ * Canonicalizes join codes for cloud or local lookup (inserts missing `FH-` prefix for 6-char cloud suffixes).
+ */
+export function canonicalizeJoinCode(raw: string, cloudMode: boolean): string {
+  const normalized = normalizeRoomCode(raw);
+  if (cloudMode && /^[23456789ABCDEFGHJKLMNPQRSTUVWXYZ]{6}$/.test(normalized)) {
+    return `FH-${normalized}`;
+  }
+  return normalized;
 }
 
 function assertValidRoomCode(code: string, cloudMode: boolean): string {
-  const normalized = normalizeRoomCode(code);
+  const normalized = canonicalizeJoinCode(code, cloudMode);
   const pattern = cloudMode ? CLOUD_ROOM_CODE_RE : /^[A-Z0-9-]{4,16}$/;
   if (!pattern.test(normalized)) {
     throw new Error(
@@ -835,6 +859,8 @@ export function subscribeRoom(
     let disposed = false;
     let currentRoot: RoomRootDoc | null | undefined = undefined;
     const subs = createEmptySubcollections();
+    const loadedSubs = new Set<SubcollectionName>();
+    let subsAttached = false;
     let subUnsubs: Unsubscribe[] = [];
 
     const emit = () => {
@@ -843,6 +869,9 @@ export function subscribeRoom(
         cloudRoomCache.delete(code);
         cloudBannedUidsCache.delete(code);
         onData(null, 'cloud');
+        return;
+      }
+      if (subsAttached && loadedSubs.size < SUBCOLLECTION_NAMES.length) {
         return;
       }
       cloudBannedUidsCache.set(
@@ -860,10 +889,13 @@ export function subscribeRoom(
     const detachSubs = () => {
       subUnsubs.forEach((unsub) => unsub());
       subUnsubs = [];
+      loadedSubs.clear();
+      subsAttached = false;
     };
 
     const attachSubs = () => {
       if (subUnsubs.length > 0) return;
+      subsAttached = true;
       subUnsubs = SUBCOLLECTION_NAMES.map((name) =>
         onSnapshot(
           query(collection(db, 'rooms', code, name), limit(SUBCOLLECTION_LIMITS[name])),
@@ -873,6 +905,7 @@ export function subscribeRoom(
             colSnap.forEach((d) => {
               target.set(d.id, d.data());
             });
+            loadedSubs.add(name);
             emit();
           },
           (err) => {

@@ -22,7 +22,7 @@ import {
 import type { TVThemeId } from '../types/room';
 import { THEMES } from '../lib/constants';
 import { isFirebaseConfigured } from '../lib/firebase';
-import { normalizeRoomCode, type RecentRoom } from '../lib/roomStore';
+import { canonicalizeJoinCode, normalizeRoomCode, type RecentRoom } from '../lib/roomStore';
 import { AtmosphereCanvas } from './AtmosphereCanvas';
 import { FrosthavenCrest } from './Icons';
 
@@ -289,9 +289,15 @@ export const Lobby: React.FC<LobbyProps> = ({
 
   const handleJoinSubmit = async (event: React.FormEvent) => {
     event.preventDefault();
-    const code = normalizeRoomCode(joinCode);
-    if (!/^[A-Z0-9-]{4,12}$/.test(code)) {
-      setJoinError('Enter a valid 4–12 character room code (e.g. FH-4821).');
+    const code = canonicalizeJoinCode(joinCode, cloudActive);
+    setJoinCode(code);
+    if (cloudActive) {
+      if (!/^FH-[23456789ABCDEFGHJKLMNPQRSTUVWXYZ]{6}$/.test(code)) {
+        setJoinError('Enter a valid room code like FH-M8AWPM (or just the 6 characters after FH-).');
+        return;
+      }
+    } else if (!/^[A-Z0-9-]{4,16}$/.test(code)) {
+      setJoinError('Enter a valid 4–16 character room code (e.g. FH-K7P9M2).');
       return;
     }
     setJoinError(null);
@@ -600,11 +606,23 @@ export const Lobby: React.FC<LobbyProps> = ({
                     autoCapitalize="characters"
                     autoComplete="off"
                     spellCheck={false}
-                    maxLength={12}
-                    placeholder="FH-XXXX"
+                    maxLength={160}
+                    placeholder="FH-K7P9M2"
                     value={joinCode}
                     onChange={(e) => {
-                      setJoinCode(normalizeRoomCode(e.target.value));
+                      const raw = e.target.value;
+                      if (/\/room\//i.test(raw)) {
+                        setJoinCode(normalizeRoomCode(raw));
+                      } else {
+                        setJoinCode(
+                          raw
+                            .toUpperCase()
+                            .replace(/[\s_]+/g, '-')
+                            .replace(/[^A-Z0-9-]/g, '')
+                            .replace(/-{2,}/g, '-')
+                            .slice(0, 16),
+                        );
+                      }
                       if (joinError) setJoinError(null);
                     }}
                     className="fh-tabular fh-focus-ring w-full rounded-lg border border-[var(--fh-border-strong)] bg-[var(--fh-bg)]/70 px-4 py-3 text-center text-xl font-bold uppercase tracking-[0.24em] text-[var(--fh-text-heading)] placeholder:text-[var(--fh-text-subtle)]"

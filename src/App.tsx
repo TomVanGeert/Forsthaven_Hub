@@ -29,6 +29,7 @@ import {
   type FirestoreErrorInfo,
 } from './lib/firebase';
 import {
+  canonicalizeJoinCode,
   createOrOpenRoom,
   deleteLocalRoom,
   exportRoomJson,
@@ -492,11 +493,12 @@ export function App(): React.ReactElement {
     if (exists) {
       setActivePlayerIdState(saved);
     } else if (!room.players.some((p) => p.id === activePlayerId)) {
-      const fallback = room.players[0].id;
+      const claimed = room.players.find((p) => p.uid && p.uid === currentUid)?.id;
+      const fallback = claimed ?? room.players[0].id;
       setActivePlayerIdState(fallback);
       writeStorage(`${ACTIVE_PLAYER_PREFIX}${room.roomCode}`, fallback);
     }
-  }, [room, activePlayerId]);
+  }, [room, activePlayerId, currentUid]);
 
   const handleSelectPlayer = useCallback(
     (playerId: string) => {
@@ -644,7 +646,7 @@ export function App(): React.ReactElement {
       setErrorState(null);
       lastRetryRef.current = null;
       try {
-        const code = normalizeRoomCode(roomCode);
+        const code = canonicalizeJoinCode(roomCode, isFirebaseConfigured && !preferLocal);
         if (isFirebaseConfigured && !preferLocal && !user) {
           // Route directly so the dedicated Cloud Sign-In gate card takes over seamlessly.
           navigateToRoom(code, targetRole);
@@ -1085,6 +1087,16 @@ export function App(): React.ReactElement {
               >
                 <Wifi className="h-3.5 w-3.5 text-[var(--fh-success)]" />
                 Check Local Live-Sync
+              </button>
+            )}
+            {isFirebaseConfigured && preferLocal && (
+              <button
+                type="button"
+                onClick={() => handleTogglePreferLocal(false)}
+                className="fh-focus-ring mt-2.5 flex w-full cursor-pointer items-center justify-center gap-2 rounded-lg border border-[var(--fh-border-strong)] bg-[var(--fh-surface-2)]/75 px-4 py-2.5 text-xs font-semibold text-[var(--fh-text-heading)] hover:bg-[var(--fh-accent-soft)]"
+              >
+                <Cloud className="h-3.5 w-3.5 text-[var(--fh-accent)]" />
+                Switch to Cloud Sync
               </button>
             )}
             <button
