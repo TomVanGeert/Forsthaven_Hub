@@ -35,6 +35,7 @@ import {
 } from '../../lib/constants';
 import { getBadgeById } from '../../lib/badges';
 import { settleOpenBets } from '../../lib/betSettlement';
+import { computePlayerScore, formatScoreBreakdown } from '../../lib/scoring';
 import {
   BadgeIcon,
   ClassCrest,
@@ -1249,27 +1250,32 @@ export const CombatWarRoom: React.FC<CombatWarRoomProps> = ({
                     </div>
                   </div>
 
-                  <div
-                    className="shrink-0 rounded-md border px-2 py-1 text-center"
-                    style={{
-                      borderColor: 'var(--fh-border)',
-                      backgroundColor: 'var(--fh-surface-2)',
-                    }}
-                    title="Side-Bet Points"
-                  >
-                    <div
-                      className="fh-tabular text-base font-black leading-none"
-                      style={{ color: 'var(--fh-warning)' }}
-                    >
-                      {player.betPoints}
-                    </div>
-                    <div
-                      className="mt-0.5 text-[0.55rem] font-bold uppercase tracking-wider"
-                      style={{ color: 'var(--fh-text-subtle)' }}
-                    >
-                      Pts
-                    </div>
-                  </div>
+                  {(() => {
+                    const score = computePlayerScore(player);
+                    return (
+                      <div
+                        className="shrink-0 rounded-md border px-2 py-1 text-center"
+                        style={{
+                          borderColor: 'var(--fh-border)',
+                          backgroundColor: 'var(--fh-surface-2)',
+                        }}
+                        title={`Total Score (${formatScoreBreakdown(score)})`}
+                      >
+                        <div
+                          className="fh-tabular text-base font-black leading-none"
+                          style={{ color: 'var(--fh-warning)' }}
+                        >
+                          {score.total}
+                        </div>
+                        <div
+                          className="mt-0.5 text-[0.55rem] font-bold uppercase tracking-wider"
+                          style={{ color: 'var(--fh-text-subtle)' }}
+                        >
+                          Pts
+                        </div>
+                      </div>
+                    );
+                  })()}
                 </div>
 
                 {/* Optional Live Vitals (only shown when player tracks HP/XP in app) */}

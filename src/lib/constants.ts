@@ -488,7 +488,7 @@ export const BET_CATEGORIES: BetCategoryMeta[] = [
     shortLabel: 'First Out',
     description: 'Who collapses into the frost first?',
     pickKind: 'player',
-    points: 10,
+    points: 12,
   },
   {
     id: 'most_loot',
@@ -528,7 +528,7 @@ export const BET_CATEGORIES: BetCategoryMeta[] = [
     shortLabel: 'Outcome',
     description: 'Triumph in the snow or retreat?',
     pickKind: 'outcome',
-    points: 8,
+    points: 6,
   },
 ];
 

@@ -19,6 +19,7 @@ import type { Player, RoomState, ScenarioOutcome, TVModeId } from '../../types/r
 import { BET_CATEGORY_MAP } from '../../lib/constants';
 import { getBadgeById } from '../../lib/badges';
 import { describeBetOutcome, settleOpenBets } from '../../lib/betSettlement';
+import { formatLeaderSummary, formatScoreBreakdown, rankPlayers } from '../../lib/scoring';
 import { audioEngine } from '../../lib/audio';
 import { BadgeIcon, ClassCrest, FrosthavenCrest } from '../Icons';
 import {
@@ -171,8 +172,8 @@ export const ShowdownStage: React.FC<ShowdownStageProps> = ({
     };
   }, [room.votes, room.players]);
 
-  const betLeaderboard = useMemo(
-    () => [...room.players].sort((a, b) => b.betPoints - a.betPoints),
+  const rankedLeaderboard = useMemo(
+    () => rankPlayers(room.players),
     [room.players],
   );
 
@@ -507,7 +508,8 @@ export const ShowdownStage: React.FC<ShowdownStageProps> = ({
 
   // 3. Bet Reveal
   if (showdown.kind === 'bet_reveal') {
-    const champion = betLeaderboard[0];
+    const leaderSummary = formatLeaderSummary(rankedLeaderboard);
+    const leaderColor = rankedLeaderboard.find((r) => r.isLeader)?.player.color ?? 'var(--fh-warning)';
     return (
       <div className="relative z-10 mx-auto flex min-h-dvh w-full max-w-6xl flex-col items-center justify-center gap-7 px-6 pb-24 pt-20">
         {TopReturnBar}
@@ -522,9 +524,9 @@ export const ShowdownStage: React.FC<ShowdownStageProps> = ({
           >
             Side-Bets Showdown
           </h1>
-          {champion && champion.betPoints > 0 && (
-            <p className="mt-3 text-lg font-bold" style={{ color: champion.color }}>
-              Leader: {champion.name} ({champion.betPoints} pts)
+          {leaderSummary && (
+            <p className="mt-3 text-lg font-bold" style={{ color: leaderColor }}>
+              {leaderSummary}
             </p>
           )}
         </div>
@@ -538,45 +540,50 @@ export const ShowdownStage: React.FC<ShowdownStageProps> = ({
               Scoreboard
             </h2>
             <div className="flex flex-col gap-3">
-              {betLeaderboard.map((p, i) => (
-                <div
-                  key={p.id}
-                  className="fh-pop-in flex items-center justify-between rounded-lg border px-4 py-3"
-                  style={{
-                    borderColor: i === 0 ? 'var(--fh-warning)' : 'var(--fh-border)',
-                    backgroundColor: 'var(--fh-surface-2)',
-                    animationDelay: `${i * 90}ms`,
-                  }}
-                >
-                  <div className="flex items-center gap-3">
-                    {i === 0 ? (
-                      <Crown className="h-6 w-6" style={{ color: 'var(--fh-warning)' }} />
-                    ) : (
-                      <span
-                        className="fh-tabular w-6 text-center text-xl font-black"
-                        style={{ color: 'var(--fh-text-subtle)' }}
-                      >
-                        {i + 1}
-                      </span>
-                    )}
-                    <ClassCrest iconId={p.iconId} color={p.color} size={30} />
-                    <div>
-                      <div className="fh-display text-lg font-bold" style={{ color: 'var(--fh-text-heading)' }}>
-                        {p.name}
-                      </div>
-                      <div className="text-xs" style={{ color: p.color }}>
-                        {p.classTitle}
+              {rankedLeaderboard.map((entry, i) => {
+                const { player: p, score, rank, isLeader } = entry;
+                return (
+                  <div
+                    key={p.id}
+                    className="fh-pop-in flex items-center justify-between gap-3 rounded-lg border px-4 py-3"
+                    style={{
+                      borderColor: isLeader ? 'var(--fh-warning)' : 'var(--fh-border)',
+                      backgroundColor: isLeader
+                        ? 'color-mix(in srgb, var(--fh-warning) 10%, var(--fh-surface-2))'
+                        : 'var(--fh-surface-2)',
+                      animationDelay: `${i * 90}ms`,
+                    }}
+                  >
+                    <div className="flex min-w-0 items-center gap-3">
+                      {isLeader ? (
+                        <Crown className="h-6 w-6 shrink-0" style={{ color: 'var(--fh-warning)' }} />
+                      ) : (
+                        <span
+                          className="fh-tabular w-6 shrink-0 text-center text-xl font-black"
+                          style={{ color: 'var(--fh-text-subtle)' }}
+                        >
+                          {rank}
+                        </span>
+                      )}
+                      <ClassCrest iconId={p.iconId} color={p.color} size={30} />
+                      <div className="min-w-0">
+                        <div className="fh-display truncate text-lg font-bold" style={{ color: 'var(--fh-text-heading)' }}>
+                          {p.name}
+                        </div>
+                        <div className="truncate text-[0.7rem] font-medium" style={{ color: 'var(--fh-text-muted)' }}>
+                          {formatScoreBreakdown(score)}
+                        </div>
                       </div>
                     </div>
+                    <span
+                      className="fh-display fh-tabular shrink-0 text-3xl font-black"
+                      style={{ color: 'var(--fh-warning)' }}
+                    >
+                      {score.total}
+                    </span>
                   </div>
-                  <span
-                    className="fh-display fh-tabular text-3xl font-black"
-                    style={{ color: 'var(--fh-warning)' }}
-                  >
-                    {p.betPoints}
-                  </span>
-                </div>
-              ))}
+                );
+              })}
             </div>
           </section>
 
@@ -895,32 +902,32 @@ export const ShowdownStage: React.FC<ShowdownStageProps> = ({
                 </span>
               </div>
 
-              {/* Updated Bettor Leaderboard Pills */}
+              {/* Updated Party Leaderboard Pills */}
               <div className="flex flex-wrap items-center gap-1.5">
-                {betLeaderboard.map((p, idx) => (
-                  <span
-                    key={p.id}
-                    className="fh-tabular flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[0.68rem] font-bold"
-                    style={{
-                      borderColor:
-                        idx === 0 && p.betPoints > 0
-                          ? 'var(--fh-warning)'
-                          : 'var(--fh-border)',
-                      backgroundColor:
-                        idx === 0 && p.betPoints > 0
+                {rankedLeaderboard.map((entry) => {
+                  const { player: p, score, isLeader } = entry;
+                  return (
+                    <span
+                      key={p.id}
+                      className="fh-tabular flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[0.68rem] font-bold"
+                      style={{
+                        borderColor: isLeader ? 'var(--fh-warning)' : 'var(--fh-border)',
+                        backgroundColor: isLeader
                           ? 'color-mix(in srgb, var(--fh-warning) 16%, var(--fh-surface-2))'
                           : 'var(--fh-surface-2)',
-                      color: 'var(--fh-text-heading)',
-                    }}
-                  >
-                    {idx === 0 && p.betPoints > 0 && (
-                      <Crown className="h-3 w-3 shrink-0" style={{ color: 'var(--fh-warning)' }} />
-                    )}
-                    <span style={{ color: p.color }}>{p.name}</span>
-                    <span className="text-[var(--fh-text-muted)]">&middot;</span>
-                    <span>{p.betPoints} pts</span>
-                  </span>
-                ))}
+                        color: 'var(--fh-text-heading)',
+                      }}
+                      title={formatScoreBreakdown(score)}
+                    >
+                      {isLeader && (
+                        <Crown className="h-3 w-3 shrink-0" style={{ color: 'var(--fh-warning)' }} />
+                      )}
+                      <span style={{ color: p.color }}>{p.name}</span>
+                      <span className="text-[var(--fh-text-muted)]">&middot;</span>
+                      <span>{score.total} pts</span>
+                    </span>
+                  );
+                })}
               </div>
             </div>
 

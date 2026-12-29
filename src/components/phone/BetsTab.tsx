@@ -19,6 +19,7 @@ import {
   uid,
 } from '../../lib/constants';
 import { settleOpenBets } from '../../lib/betSettlement';
+import { formatLeaderSummary, formatScoreBreakdown, rankPlayers } from '../../lib/scoring';
 import { ClassCrest } from '../Icons';
 import { haptic, UndoItem } from './UndoToast';
 
@@ -59,8 +60,8 @@ export function BetsTab({
   const catMeta = BET_CATEGORY_MAP[category];
   const openBets = useMemo(() => room.bets.filter((b) => b.status === 'open'), [room.bets]);
   const settledBets = useMemo(() => room.bets.filter((b) => b.status !== 'open'), [room.bets]);
-  const betLeaderboard = useMemo(
-    () => [...room.players].sort((a, b) => b.betPoints - a.betPoints),
+  const rankedLeaderboard = useMemo(
+    () => rankPlayers(room.players),
     [room.players],
   );
 
@@ -165,7 +166,7 @@ export function BetsTab({
 
     onMutate((prev) => {
       const settled = settleOpenBets(prev, settleOutcome, firstExhaustWinner);
-      const topWinner = [...settled.players].sort((a, b) => b.betPoints - a.betPoints)[0];
+      const leaderSummary = formatLeaderSummary(rankPlayers(settled.players)) ?? 'Settled';
 
       return {
         ...prev,
@@ -176,7 +177,7 @@ export function BetsTab({
           kind: 'bet_reveal',
           startedAt: now,
           winnerTitle: 'BET SHOWDOWN',
-          winnerName: topWinner ? `${topWinner.name} (${topWinner.betPoints} pts)` : 'Settled',
+          winnerName: leaderSummary,
         },
         activeToasts: [
           ...prev.activeToasts.slice(-11),
@@ -184,7 +185,7 @@ export function BetsTab({
             id: uid('toast'),
             kind: 'bet',
             title: 'Side-Bets Settled!',
-            subtitle: topWinner ? `Leader: ${topWinner.name} · ${topWinner.betPoints} pts` : 'Results on TV',
+            subtitle: leaderSummary === 'Settled' ? 'Results on TV' : leaderSummary,
             color: '#c084fc',
             at: now,
           },
@@ -585,26 +586,44 @@ export function BetsTab({
             <div className="rounded-2xl border border-[var(--fh-border)] bg-[var(--fh-surface)] p-3">
               <h3 className="fh-display mb-2 flex items-center gap-1.5 text-sm font-bold text-[var(--fh-text-heading)]">
                 <Trophy className="h-4 w-4 text-amber-300" />
-                Bet Leaderboard
+                Party Scoreboard
               </h3>
               <div className="flex flex-col gap-1.5">
-                {betLeaderboard.map((p, idx) => (
-                  <div
-                    key={p.id}
-                    className="flex items-center justify-between rounded-xl border border-white/5 bg-black/25 px-3 py-2"
-                  >
-                    <div className="flex items-center gap-2">
-                      <span className="fh-tabular w-5 text-xs font-black text-[var(--fh-text-subtle)]">
-                        #{idx + 1}
+                {rankedLeaderboard.map((entry) => {
+                  const { player: p, score, rank, isLeader } = entry;
+                  return (
+                    <div
+                      key={p.id}
+                      className="flex items-center justify-between gap-2 rounded-xl border px-3 py-2"
+                      style={{
+                        borderColor: isLeader ? 'rgba(251, 191, 36, 0.5)' : 'rgba(255,255,255,0.05)',
+                        backgroundColor: isLeader ? 'rgba(245, 158, 11, 0.1)' : 'rgba(0,0,0,0.25)',
+                      }}
+                    >
+                      <div className="flex min-w-0 items-center gap-2">
+                        {isLeader ? (
+                          <Crown className="h-4 w-4 shrink-0 text-amber-300" aria-label="Leader" />
+                        ) : (
+                          <span className="fh-tabular w-5 shrink-0 text-xs font-black text-[var(--fh-text-subtle)]">
+                            #{rank}
+                          </span>
+                        )}
+                        <ClassCrest iconId={p.iconId} color={p.color} size={22} />
+                        <div className="min-w-0">
+                          <div className="truncate text-sm font-bold text-[var(--fh-text-heading)]">
+                            {p.name}
+                          </div>
+                          <div className="truncate text-[10px] text-[var(--fh-text-muted)]">
+                            {formatScoreBreakdown(score)}
+                          </div>
+                        </div>
+                      </div>
+                      <span className="fh-tabular shrink-0 text-base font-black text-amber-300">
+                        {score.total} pts
                       </span>
-                      <ClassCrest iconId={p.iconId} color={p.color} size={22} />
-                      <span className="text-sm font-bold text-[var(--fh-text-heading)]">{p.name}</span>
                     </div>
-                    <span className="fh-tabular text-base font-black text-amber-300">
-                      {p.betPoints} pts
-                    </span>
-                  </div>
-                ))}
+                  );
+                })}
               </div>
               {settledBets.length > 0 && (
                 <div className="mt-2.5 flex flex-col gap-1 border-t border-white/10 pt-2">

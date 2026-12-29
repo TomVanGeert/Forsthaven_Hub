@@ -1,8 +1,9 @@
 import React, { useState } from 'react';
-import { Award, ChevronDown, ChevronUp, Edit3, Minus, Plus, Trophy } from 'lucide-react';
+import { Award, ChevronDown, ChevronUp, Crown, Edit3, Minus, Plus, Trophy } from 'lucide-react';
 import type { Player, RoomState, StatKey } from '../../types/room';
 import { BADGES } from '../../lib/badges';
 import { STATS_META, uid } from '../../lib/constants';
+import { formatScoreBreakdown, rankPlayers } from '../../lib/scoring';
 import { BadgeIcon, ClassCrest } from '../Icons';
 import { haptic, UndoItem } from './UndoToast';
 
@@ -45,18 +46,6 @@ function getProgressHint(badgeId: string, player: Player, room: RoomState): stri
   }
 }
 
-function playerPowerScore(p: Player): number {
-  return (
-    p.stats.kills * 3 +
-    p.stats.crits * 2 +
-    p.stats.loot +
-    p.stats.doors * 2 +
-    p.badges.length * 4 +
-    p.betPoints -
-    p.stats.nulls
-  );
-}
-
 export function StatsTab({
   room,
   activePlayer,
@@ -66,7 +55,7 @@ export function StatsTab({
 }: StatsTabProps): React.JSX.Element {
   const [expandedId, setExpandedId] = useState<string | null>(activePlayer.id);
 
-  const sortedPlayers = [...room.players].sort((a, b) => playerPowerScore(b) - playerPowerScore(a));
+  const rankedPlayers = rankPlayers(room.players);
 
   const adjustStat = (player: Player, key: StatKey, delta: number) => {
     const prevVal = player.stats[key];
@@ -145,7 +134,8 @@ export function StatsTab({
 
         {/* Hero Cards */}
         <div className="flex flex-col gap-2.5">
-          {sortedPlayers.map((player, index) => {
+          {rankedPlayers.map((entry) => {
+            const { player, score, rank, isLeader } = entry;
             const isExpanded = expandedId === player.id;
             const isMe = player.id === activePlayer.id;
 
@@ -154,7 +144,7 @@ export function StatsTab({
                 key={player.id}
                 className="overflow-hidden rounded-2xl border bg-[var(--fh-surface)] transition-colors"
                 style={{
-                  borderColor: isMe ? player.color : 'var(--fh-border)',
+                  borderColor: isMe ? player.color : isLeader ? 'var(--fh-warning)' : 'var(--fh-border)',
                   boxShadow: isMe ? `0 0 18px ${player.color}28` : undefined,
                 }}
               >
@@ -167,9 +157,13 @@ export function StatsTab({
                   className="flex w-full items-center justify-between gap-2.5 px-3 py-2.5 text-left"
                 >
                   <div className="flex min-w-0 items-center gap-2.5">
-                    <span className="fh-tabular w-5 text-center text-sm font-black text-[var(--fh-text-subtle)]">
-                      #{index + 1}
-                    </span>
+                    {isLeader ? (
+                      <Crown className="h-4 w-4 shrink-0 text-amber-300" aria-label="Leader" />
+                    ) : (
+                      <span className="fh-tabular w-5 shrink-0 text-center text-sm font-black text-[var(--fh-text-subtle)]">
+                        #{rank}
+                      </span>
+                    )}
                     <div
                       className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-white/15 bg-black/35"
                       style={{ boxShadow: `0 0 10px ${player.color}30` }}
@@ -191,7 +185,9 @@ export function StatsTab({
                         )}
                       </div>
                       <div className="truncate text-[11px] text-[var(--fh-text-muted)]">
-                        {player.classTitle} · {player.betPoints} bet pts
+                        <span className="fh-tabular font-black text-amber-300">{score.total} pts</span>
+                        {' · '}
+                        {formatScoreBreakdown(score)}
                       </div>
                     </div>
                   </div>

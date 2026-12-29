@@ -2,6 +2,7 @@ import React, { useEffect, useId, useMemo, useRef, useState } from 'react';
 import {
   Castle,
   Coins,
+  Crown,
   Minus,
   Play,
   Plus,
@@ -20,6 +21,7 @@ import type {
   ScenarioOutcome,
 } from '../../types/room';
 import { BET_CATEGORY_MAP, HERBS, uid } from '../../lib/constants';
+import { formatScoreBreakdown, rankPlayers } from '../../lib/scoring';
 import { ClassCrest, HerbIcon, ResourceIcon } from '../Icons';
 import { SetupNextScenarioDialog } from './SetupNextScenarioDialog';
 
@@ -150,7 +152,7 @@ export const OutpostHearthMode: React.FC<OutpostHearthModeProps> = ({ room, onMu
   };
 
   const leaderboard = useMemo(
-    () => [...room.players].sort((a, b) => b.betPoints - a.betPoints),
+    () => rankPlayers(room.players),
     [room.players],
   );
 
@@ -574,54 +576,64 @@ export const OutpostHearthMode: React.FC<OutpostHearthModeProps> = ({ room, onMu
               className="fh-display text-lg font-bold uppercase tracking-wider"
               style={{ color: 'var(--fh-text-heading)' }}
             >
-              Side-Bets Standings
+              Party Standings
             </h2>
           </div>
 
           <div className="flex flex-col gap-2">
-            {leaderboard.map((player, index) => (
-              <div
-                key={player.id}
-                className="flex items-center justify-between gap-3 rounded-lg border px-3.5 py-2.5"
-                style={{
-                  borderColor: index === 0 ? 'var(--fh-warning)' : 'var(--fh-border)',
-                  backgroundColor: 'var(--fh-surface-2)',
-                }}
-              >
-                <div className="flex items-center gap-3">
-                  <span
-                    className="fh-display fh-tabular w-6 text-center text-lg font-black"
-                    style={{ color: index === 0 ? 'var(--fh-warning)' : 'var(--fh-text-subtle)' }}
-                  >
-                    {index + 1}
-                  </span>
-                  <ClassCrest iconId={player.iconId} color={player.color} size={26} />
-                  <div>
-                    <div
-                      className="text-sm font-bold"
-                      style={{ color: 'var(--fh-text-heading)' }}
-                    >
-                      {player.name}
-                    </div>
-                    <div
-                      className="text-[0.65rem] uppercase tracking-wider"
-                      style={{ color: player.color }}
-                    >
-                      {player.classTitle}
+            {leaderboard.map((entry) => {
+              const { player, score, rank, isLeader } = entry;
+              return (
+                <div
+                  key={player.id}
+                  className="flex items-center justify-between gap-3 rounded-lg border px-3.5 py-2.5"
+                  style={{
+                    borderColor: isLeader ? 'var(--fh-warning)' : 'var(--fh-border)',
+                    backgroundColor: isLeader
+                      ? 'color-mix(in srgb, var(--fh-warning) 10%, var(--fh-surface-2))'
+                      : 'var(--fh-surface-2)',
+                  }}
+                  title={formatScoreBreakdown(score)}
+                >
+                  <div className="flex min-w-0 items-center gap-3">
+                    {isLeader ? (
+                      <Crown className="h-5 w-5 shrink-0" style={{ color: 'var(--fh-warning)' }} />
+                    ) : (
+                      <span
+                        className="fh-display fh-tabular w-6 shrink-0 text-center text-lg font-black"
+                        style={{ color: 'var(--fh-text-subtle)' }}
+                      >
+                        {rank}
+                      </span>
+                    )}
+                    <ClassCrest iconId={player.iconId} color={player.color} size={26} />
+                    <div className="min-w-0">
+                      <div
+                        className="truncate text-sm font-bold"
+                        style={{ color: 'var(--fh-text-heading)' }}
+                      >
+                        {player.name}
+                      </div>
+                      <div
+                        className="truncate text-[0.65rem]"
+                        style={{ color: 'var(--fh-text-muted)' }}
+                      >
+                        {formatScoreBreakdown(score)}
+                      </div>
                     </div>
                   </div>
+                  <div className="flex shrink-0 items-center gap-1.5">
+                    <Coins className="h-4 w-4" style={{ color: 'var(--fh-warning)' }} />
+                    <span
+                      className="fh-display fh-tabular text-xl font-black"
+                      style={{ color: 'var(--fh-warning)' }}
+                    >
+                      {score.total}
+                    </span>
+                  </div>
                 </div>
-                <div className="flex items-center gap-1.5">
-                  <Coins className="h-4 w-4" style={{ color: 'var(--fh-warning)' }} />
-                  <span
-                    className="fh-display fh-tabular text-xl font-black"
-                    style={{ color: 'var(--fh-warning)' }}
-                  >
-                    {player.betPoints}
-                  </span>
-                </div>
-              </div>
-            ))}
+              );
+            })}
           </div>
 
           <div className="mt-4">
