@@ -143,7 +143,29 @@ type LocalListener = (room: RoomState | null, mode: RoomSyncMode) => void;
 const localListeners = new Map<string, Set<LocalListener>>();
 const cloudRoomCache = new Map<string, RoomState>();
 const cloudBannedUidsCache = new Map<string, string[]>();
+const roomWriteQueues = new Map<string, Promise<unknown>>();
 let sharedChannel: BroadcastChannel | null = null;
+
+class VersionStaleError extends Error {
+  constructor() {
+    super('Room version changed concurrently.');
+    this.name = 'VersionStaleError';
+  }
+}
+
+function enqueueRoomWrite<T>(roomCode: string, task: () => Promise<T>): Promise<T> {
+  const previous = roomWriteQueues.get(roomCode) ?? Promise.resolve();
+  const next = previous.then(task, task);
+  roomWriteQueues.set(
+    roomCode,
+    next.finally(() => {
+      if (roomWriteQueues.get(roomCode) === next) {
+        roomWriteQueues.delete(roomCode);
+      }
+    })
+  );
+  return next;
+}
 
 function getBroadcastChannel(): BroadcastChannel | null {
   if (typeof window === 'undefined' || typeof BroadcastChannel === 'undefined') {
@@ -727,71 +749,53 @@ async function commitSubcollectionsBatch(
   }
 }
 
-async function commitRoomDiffBatch(
-  code: string,
-  prev: RoomState | null,
+interface SubcollectionOp {
+  kind: 'set' | 'delete';
+  subName: SubcollectionName;
+  docId: string;
+  data?: Record<string, unknown>;
+}
+
+function computeSubcollectionDiff(
+  prev: RoomState,
   next: RoomState,
   bannedUids: string[]
-): Promise<void> {
-  if (!firestoreDb) return;
-  const db = firestoreDb;
-  const rootRef = doc(db, 'rooms', code);
+): { nextRoot: RoomRootDoc; ops: SubcollectionOp[]; touchedSubs: SubcollectionName[] } {
   const nextSplit = splitRoom(next, bannedUids);
-  const prevSplit = prev ? splitRoom(prev, bannedUids) : null;
-
-  type PendingOp =
-    | { kind: 'set'; path: string; data: unknown }
-    | { kind: 'delete'; path: string };
-
-  const ops: PendingOp[] = [];
+  const prevSplit = splitRoom(prev, bannedUids);
+  const ops: SubcollectionOp[] = [];
+  const touched = new Set<SubcollectionName>();
 
   for (const name of SUBCOLLECTION_NAMES) {
     const nextMap = nextSplit.subs[name] as Map<string, unknown>;
-    const prevMap = prevSplit ? (prevSplit.subs[name] as Map<string, unknown>) : new Map<string, unknown>();
+    const prevMap = prevSplit.subs[name] as Map<string, unknown>;
 
     nextMap.forEach((val, id) => {
       const oldVal = prevMap.get(id);
       if (!oldVal || JSON.stringify(oldVal) !== JSON.stringify(val)) {
-        ops.push({ kind: 'set', path: `${name}/${id}`, data: val });
+        ops.push({
+          kind: 'set',
+          subName: name,
+          docId: id,
+          data: val as Record<string, unknown>,
+        });
+        touched.add(name);
       }
     });
 
     prevMap.forEach((_val, id) => {
       if (!nextMap.has(id)) {
-        ops.push({ kind: 'delete', path: `${name}/${id}` });
+        ops.push({ kind: 'delete', subName: name, docId: id });
+        touched.add(name);
       }
     });
   }
 
-  const MAX_BATCH_OPS = 440;
-  const firstBatch = writeBatch(db);
-  firstBatch.set(rootRef, nextSplit.root);
-  const firstSlice = ops.slice(0, MAX_BATCH_OPS);
-  for (const op of firstSlice) {
-    const [subName, docId] = op.path.split('/');
-    const ref = doc(db, 'rooms', code, subName, docId);
-    if (op.kind === 'set') {
-      firstBatch.set(ref, op.data as Record<string, unknown>);
-    } else {
-      firstBatch.delete(ref);
-    }
-  }
-  await firstBatch.commit();
-
-  for (let i = MAX_BATCH_OPS; i < ops.length; i += MAX_BATCH_OPS) {
-    const batch = writeBatch(db);
-    const slice = ops.slice(i, i + MAX_BATCH_OPS);
-    for (const op of slice) {
-      const [subName, docId] = op.path.split('/');
-      const ref = doc(db, 'rooms', code, subName, docId);
-      if (op.kind === 'set') {
-        batch.set(ref, op.data as Record<string, unknown>);
-      } else {
-        batch.delete(ref);
-      }
-    }
-    await batch.commit();
-  }
+  return {
+    nextRoot: nextSplit.root,
+    ops,
+    touchedSubs: Array.from(touched),
+  };
 }
 
 /**
@@ -837,7 +841,10 @@ export function subscribeRoom(
         Array.isArray(currentRoot.bannedUids) ? currentRoot.bannedUids : []
       );
       const assembled = assembleRoom(currentRoot, subs);
-      cloudRoomCache.set(code, assembled);
+      const cached = cloudRoomCache.get(code);
+      if (!cached || assembled.version >= cached.version) {
+        cloudRoomCache.set(code, assembled);
+      }
       onData(assembled, 'cloud');
     };
 
@@ -1186,7 +1193,8 @@ export async function leaveCloudRoom(roomCode: string, uid: string): Promise<voi
 }
 
 /**
- * Atomically mutates a room state, diffing root + 7 subcollections in Cloud mode with 1 retry on version conflict.
+ * Atomically mutates a room state: serialized per-room FIFO queue + Firestore runTransaction
+ * reading authoritative live root fields (hostUid, roomCode, memberUids, bannedUids, version, updatedAt).
  */
 export async function mutateRoom(
   roomCode: string,
@@ -1197,51 +1205,122 @@ export async function mutateRoom(
   const code = assertValidRoomCode(roomCode, cloud);
 
   if (cloud && firestoreDb && firebaseAuth?.currentUser) {
-    const path = `rooms/${code}`;
-    let lastErr: unknown;
+    const db = firestoreDb;
+    const rootPath = `rooms/${code}`;
+    const rootRef = doc(db, 'rooms', code);
 
-    for (let attempt = 0; attempt < 2; attempt += 1) {
-      try {
-        const prev =
-          attempt === 0 && cloudRoomCache.has(code)
-            ? cloudRoomCache.get(code)!
-            : await fetchCloudRoom(code);
+    return enqueueRoomWrite(code, async () => {
+      let lastErr: unknown;
+      let lastTouchedSubs: SubcollectionName[] = [];
 
-        if (!prev) {
-          throw new Error(`Room ${code} does not exist.`);
+      for (let attempt = 0; attempt < 3; attempt += 1) {
+        try {
+          const prev =
+            attempt === 0 && cloudRoomCache.has(code)
+              ? cloudRoomCache.get(code)!
+              : await fetchCloudRoom(code);
+
+          if (!prev) {
+            throw new Error(`Room ${code} does not exist.`);
+          }
+
+          let didWrite = false;
+          let txBannedUids: string[] = cloudBannedUidsCache.get(code) ?? [];
+
+          const nextState = await runTransaction(db, async (tx) => {
+            const rootSnap = await tx.get(rootRef);
+            if (!rootSnap.exists()) {
+              throw new Error(`Room ${code} does not exist.`);
+            }
+
+            const liveRoot = rootSnap.data() as RoomRootDoc;
+            const liveBanned = Array.isArray(liveRoot.bannedUids) ? liveRoot.bannedUids : [];
+            txBannedUids = liveBanned;
+
+            // If another device bumped version since prev was loaded, refresh subcollections & retry.
+            if (liveRoot.version !== prev.version) {
+              throw new VersionStaleError();
+            }
+
+            const liveBase: RoomState = {
+              ...prev,
+              roomCode: liveRoot.roomCode,
+              hostUid: liveRoot.hostUid,
+              memberUids: liveRoot.memberUids,
+              version: liveRoot.version,
+              updatedAt: liveRoot.updatedAt,
+            };
+
+            const proposed = mutator(liveBase);
+            if (proposed === liveBase) {
+              didWrite = false;
+              return liveBase;
+            }
+
+            const nextUpdatedAt = Math.max(liveRoot.updatedAt ?? 0, Math.floor(Date.now()));
+            const finalized = stripUndefined(
+              clampRoomBounds(
+                {
+                  ...proposed,
+                  roomCode: liveRoot.roomCode,
+                  hostUid: liveRoot.hostUid,
+                  memberUids: liveRoot.memberUids,
+                  version: clampInt(liveRoot.version, 1, MAX_VERSION - 1, 1) + 1,
+                  updatedAt: nextUpdatedAt,
+                },
+                liveRoot.updatedAt ?? 0
+              )
+            );
+
+            const { nextRoot, ops, touchedSubs } = computeSubcollectionDiff(
+              liveBase,
+              finalized,
+              liveBanned
+            );
+            lastTouchedSubs = touchedSubs;
+            didWrite = true;
+
+            tx.set(rootRef, nextRoot);
+            for (const op of ops) {
+              const ref = doc(db, 'rooms', code, op.subName, op.docId);
+              if (op.kind === 'set' && op.data) {
+                tx.set(ref, op.data);
+              } else {
+                tx.delete(ref);
+              }
+            }
+            return finalized;
+          });
+
+          cloudRoomCache.set(code, nextState);
+          cloudBannedUidsCache.set(code, txBannedUids);
+          if (didWrite) {
+            saveRecentRoom(code, nextState.scenarioTitle, 'cloud');
+          }
+          return nextState;
+        } catch (err) {
+          lastErr = err;
+          cloudRoomCache.delete(code);
+          const errCode =
+            err && typeof err === 'object' && typeof (err as { code?: unknown }).code === 'string'
+              ? (err as { code: string }).code
+              : '';
+          const retryable =
+            err instanceof VersionStaleError ||
+            errCode === 'aborted' ||
+            errCode === 'failed-precondition';
+          if (!retryable || attempt === 2) {
+            break;
+          }
         }
-
-        const proposed = mutator(prev);
-        if (proposed === prev) {
-          return prev;
-        }
-
-        const finalized = stripUndefined(
-          clampRoomBounds(
-            {
-              ...proposed,
-              roomCode: prev.roomCode,
-              hostUid: prev.hostUid,
-              memberUids: prev.memberUids,
-              version: clampInt(prev.version, 1, MAX_VERSION - 1, 1) + 1,
-              updatedAt: Math.max(prev.updatedAt ?? 0, Math.floor(Date.now())),
-            },
-            prev.updatedAt ?? 0
-          )
-        );
-
-        const bannedUids = cloudBannedUidsCache.get(code) ?? [];
-        await commitRoomDiffBatch(code, prev, finalized, bannedUids);
-        cloudRoomCache.set(code, finalized);
-        saveRecentRoom(code, finalized.scenarioTitle, 'cloud');
-        return finalized;
-      } catch (err) {
-        lastErr = err;
-        cloudRoomCache.delete(code);
       }
-    }
 
-    throw captureFirestoreError(lastErr, OperationType.UPDATE, path);
+      const diagPath =
+        lastTouchedSubs.length > 0
+          ? `${rootPath} (+${lastTouchedSubs.join(',')})`
+          : rootPath;
+      throw captureFirestoreError(lastErr, OperationType.UPDATE, diagPath);
+    });
   }
 
   // Local Live-Sync mode.
