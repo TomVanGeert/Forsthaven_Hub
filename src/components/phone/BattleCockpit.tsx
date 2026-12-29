@@ -23,6 +23,7 @@ import {
   uid,
 } from '../../lib/constants';
 import { ClassCrest, ElementRune } from '../Icons';
+import { PersonalVitalsBar } from './PersonalVitalsBar';
 import { haptic, UndoItem, useDialogLightDismiss } from './UndoToast';
 
 export interface BattleCockpitProps {
@@ -507,6 +508,13 @@ export function BattleCockpit({
             </button>
           )}
         </div>
+
+        {/* 1b. Personal Life (HP) & XP Tracker */}
+        <PersonalVitalsBar
+          roomCode={room.roomCode}
+          activePlayer={activePlayer}
+          onPushUndo={onPushUndo}
+        />
 
         {/* 2. Big 6-Element Tap Strip */}
         <div
