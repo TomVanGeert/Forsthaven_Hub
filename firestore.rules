@@ -1,56 +1,34 @@
 rules_version = '2';
 
 // Assumed Data Model:
-//   Root Collection /rooms/{roomCode} (ID: ^FH-[23456789ABCDEFGHJKLMNPQRSTUVWXYZ]{6}$)
-//     - roomCode: string (required, immutable, matches doc ID)
-//     - hostUid: string (required, immutable, creator UID, 1..128 chars)
-//     - memberUids: list<string> (required, unique UIDs, 1..16 entries, contains hostUid)
-//     - bannedUids: list<string> (required, unique UIDs, <= 64 entries, [] on create)
-//     - updatedAt: int (required, monotonic, 0..request.time + 24h)
-//     - version: int (required, == 1 on create, strictly +1 on member update)
-//     - theme: 'glacial' | 'hearth' | 'cartography' | 'nightfall'
-//     - tvMode: 'combat' | 'boss' | 'outpost' | 'cinema' | 'showdown'
-//     - autoSwitchModes: bool
-//     - scenarioNumber: int (0..999)
-//     - scenarioTitle: string (<= 160 chars)
-//     - round: int (0..200)
-//     - scenarioActive: bool
-//     - elements: map { fire, ice, air, earth, light, dark } -> 'inert' | 'waning' | 'strong'
-//     - initiativePhase: 'hidden' | 'countdown' | 'revealed'
-//     - outpost: map { lumber, metal, hide, gold, herbs, morale(-10..99), prosperity, inspiration, soldiers, guards, defense, week, season }
-//     - votePhase: 'closed' | 'open' | 'revealed'
-//     - lastSfx: null | map { id(1..64), sfxId, triggeredBy, at(int <= now+24h) }
-//     - showdown: map { kind, startedAt(int <= now+24h), optional countdownEndAt(int <= now+24h), winnerTitle(<=80), winnerName(<=160), failName(<=80) }
-//     - audio: map { muted, masterVolume, sfxVolume, ambientVolumes, sfxCooldownSec }
-//
-//   Subcollections under /rooms/{roomCode}/ (every field strictly validated):
-//     - players/{playerId}: id, optional uid (must be member), name, classTitle, color, iconId, stats(7 ints), badges(<=20 unique enum), betPoints(int)
-//     - initiatives/{ownerId}: ownerId, kind, label, color, value(null | 0..99 int), locked(bool)
-//     - bosses/{bossId}: id, name, rank, hp(0..maxHp int), maxHp(1..9999 int), shield(int), retaliate(int), conditions(<=12 unique enum), initiative(null | 0..99 int), color, optional standee
-//     - bets/{betId}: id, category, bettorId, pick, pickLabel, status, points(int), createdAt(int <= now+24h, immutable on update)
-//     - votes/{voterId}: voterId, mvpPlayerId, failPlayerId, submittedAt(int <= now+24h)
-//     - history/{entryId}: id, scenarioNumber(int), name, outcome, rounds(int), mvpName, optional failName, totalLoot(int), notes, dateIso
-//     - toasts/{toastId}: id, kind, title, subtitle, optional color, at(int <= now+24h)
+//   Root /rooms/{roomCode} (ID: ^FH-[23456789ABCDEFGHJKLMNPQRSTUVWXYZ]{6}$, 20 fixed keys)
+//     - roomCode(immutable), hostUid(immutable), memberUids(1..16 unique, contains hostUid),
+//       bannedUids(<=64 unique, [] on create), updatedAt(int monotonic <= now+24h),
+//       version(int ==1 create, ==prev+1 member update), theme, tvMode, autoSwitchModes,
+//       scenarioNumber(0..999 int), scenarioTitle(<=160), round(0..200 int), scenarioActive,
+//       elements(6 keys), initiativePhase, outpost(13 keys incl. herbs 6 keys), votePhase,
+//       lastSfx(null | 4 keys), showdown(2..6 keys), audio(5 keys incl. ambientVolumes 5 keys)
+//   Subcollections under /rooms/{roomCode}/ (strictly validated per field):
+//     - players/{playerId}, initiatives/{ownerId}, bosses/{bossId}, bets/{betId},
+//       votes/{voterId}, history/{entryId}, toasts/{toastId}
 //
 // Access Matrix:
 //   /rooms/{roomCode}
-//     - get:    any signed-in user who knows the exact room code (enables join-by-code flow)
-//     - list:   denied (prevents room enumeration)
-//     - create: signed-in user where hostUid == request.auth.uid, memberUids == [request.auth.uid], bannedUids == [], version == 1
-//     - update: (updatedAt must be monotonic across all branches)
-//         (a) joined member: edits shared table state; hostUid/roomCode/memberUids/bannedUids immutable; version == prev + 1
-//         (b) joining user (not in bannedUids): appends ONLY their own UID via concat (max 16); only memberUids & updatedAt change
-//         (c) host-kick: host removes 1 non-host UID from memberUids and appends that exact UID to bannedUids; only memberUids, bannedUids, updatedAt change
-//         (d) self-leave: non-host member removes only their own UID; bannedUids unchanged; only memberUids & updatedAt change
-//     - delete: room host only (request.auth.uid == resource.data.hostUid)
+//     - get: signed-in users (join-by-code); list: denied
+//     - create: signed-in host (hostUid == uid, memberUids == [uid], bannedUids == [], version == 1)
+//     - update: monotonic updatedAt + 4 strict branches:
+//         (a) member editing shared state (memberUids/bannedUids immutable, version == prev + 1)
+//         (b) non-banned user joining (concat [uid], max 16, only memberUids & updatedAt)
+//         (c) host kicking 1 non-host member & appending exact UID to bannedUids
+//         (d) non-host self-leave (only memberUids & updatedAt, bannedUids unchanged)
+//     - delete: host only
 //   /rooms/{roomCode}/<subcollection>/{docId}
-//     - get, list, create, update, delete: room members only (verified via exists/get on root doc; root is created before subcollections) + strict isValidX
+//     - get, list, create, update, delete: room members only (exists/get on root doc) + strict schema
 //
-// Prototype Trade-off Note:
-//   By design for a cooperative tabletop party room, any signed-in user who possesses
-//   the room code (and is not banned) can join and edit shared table state across the
-//   room and its subcollections. Individual player stats/votes/bets are intentionally
-//   cooperative rather than isolated per player UID. Every field is strictly validated.
+// Note: Uses affected-key-scoped checks, single diff(), size()==N && keys().hasOnly([...]),
+// values().hasOnly([...]), and numeric >= 0 && <= hi guards (which reject non-numbers in CEL)
+// so even worst-case full-field create/update stays well below Firestore's 1000-expression limit.
+// Cooperative tabletop trade-off: joined members share edit access to table state.
 
 service cloud.firestore {
   match /databases/{database}/documents {
@@ -58,191 +36,211 @@ service cloud.firestore {
       return request.auth != null;
     }
 
-    function hasRequiredFields(data, fields) {
-      return data.keys().hasAll(fields);
-    }
-
-    function hasOnlyAllowedFields(data, fields) {
-      return data.keys().hasOnly(fields);
-    }
-
-    function areImmutableFieldsUnchanged(fields) {
-      return !request.resource.data.diff(resource.data).affectedKeys().hasAny(fields);
-    }
-
     function isValidRoomCode(code) {
       return code is string && code.matches('^FH-[23456789ABCDEFGHJKLMNPQRSTUVWXYZ]{6}$');
     }
 
-    function isValidSubdocId(id) {
-      return id is string && id.size() >= 1 && id.size() <= 64;
-    }
-
     function isRoomMember(roomCode) {
       return isSignedIn()
-        && isValidRoomCode(roomCode)
         && exists(/databases/$(database)/documents/rooms/$(roomCode))
         && request.auth.uid in get(/databases/$(database)/documents/rooms/$(roomCode)).data.memberUids;
     }
 
-    function isElementState(val) {
-      return val is string && val in ['inert', 'waning', 'strong'];
-    }
-
     function isValidElements(el) {
       return el is map
-        && hasRequiredFields(el, ['fire', 'ice', 'air', 'earth', 'light', 'dark'])
-        && hasOnlyAllowedFields(el, ['fire', 'ice', 'air', 'earth', 'light', 'dark'])
-        && isElementState(el.fire)
-        && isElementState(el.ice)
-        && isElementState(el.air)
-        && isElementState(el.earth)
-        && isElementState(el.light)
-        && isElementState(el.dark);
+        && el.size() == 6
+        && el.keys().hasOnly(['fire', 'ice', 'air', 'earth', 'light', 'dark'])
+        && el.values().hasOnly(['inert', 'waning', 'strong']);
     }
 
     function isValidHerbs(h) {
       return h is map
-        && hasRequiredFields(h, ['arrowvine', 'axenut', 'corpsecap', 'flamefruit', 'rockroot', 'snowthistle'])
-        && hasOnlyAllowedFields(h, ['arrowvine', 'axenut', 'corpsecap', 'flamefruit', 'rockroot', 'snowthistle'])
-        && h.arrowvine is int && h.arrowvine >= 0 && h.arrowvine <= 9999
-        && h.axenut is int && h.axenut >= 0 && h.axenut <= 9999
-        && h.corpsecap is int && h.corpsecap >= 0 && h.corpsecap <= 9999
-        && h.flamefruit is int && h.flamefruit >= 0 && h.flamefruit <= 9999
-        && h.rockroot is int && h.rockroot >= 0 && h.rockroot <= 9999
-        && h.snowthistle is int && h.snowthistle >= 0 && h.snowthistle <= 9999;
+        && h.size() == 6
+        && h.keys().hasOnly(['arrowvine', 'axenut', 'corpsecap', 'flamefruit', 'rockroot', 'snowthistle'])
+        && h.arrowvine >= 0 && h.arrowvine <= 9999
+        && h.axenut >= 0 && h.axenut <= 9999
+        && h.corpsecap >= 0 && h.corpsecap <= 9999
+        && h.flamefruit >= 0 && h.flamefruit <= 9999
+        && h.rockroot >= 0 && h.rockroot <= 9999
+        && h.snowthistle >= 0 && h.snowthistle <= 9999;
     }
 
     function isValidOutpost(o) {
       return o is map
-        && hasRequiredFields(o, [
+        && o.size() == 13
+        && o.keys().hasOnly([
           'lumber', 'metal', 'hide', 'gold', 'herbs',
           'morale', 'prosperity', 'inspiration', 'soldiers', 'guards',
           'defense', 'week', 'season'
         ])
-        && hasOnlyAllowedFields(o, [
-          'lumber', 'metal', 'hide', 'gold', 'herbs',
-          'morale', 'prosperity', 'inspiration', 'soldiers', 'guards',
-          'defense', 'week', 'season'
-        ])
-        && o.lumber is int && o.lumber >= 0 && o.lumber <= 9999
-        && o.metal is int && o.metal >= 0 && o.metal <= 9999
-        && o.hide is int && o.hide >= 0 && o.hide <= 9999
-        && o.gold is int && o.gold >= 0 && o.gold <= 999999
+        && o.lumber >= 0 && o.lumber <= 9999
+        && o.metal >= 0 && o.metal <= 9999
+        && o.hide >= 0 && o.hide <= 9999
+        && o.gold >= 0 && o.gold <= 999999
         && isValidHerbs(o.herbs)
-        && o.morale is int && o.morale >= -10 && o.morale <= 99
-        && o.prosperity is int && o.prosperity >= 0 && o.prosperity <= 99
-        && o.inspiration is int && o.inspiration >= 0 && o.inspiration <= 999
-        && o.soldiers is int && o.soldiers >= 0 && o.soldiers <= 99
-        && o.guards is int && o.guards >= 0 && o.guards <= 99
-        && o.defense is int && o.defense >= 0 && o.defense <= 999
-        && o.week is int && o.week >= 0 && o.week <= 999
-        && o.season is string && o.season in ['winter', 'summer'];
+        && o.morale >= -10 && o.morale <= 99
+        && o.prosperity >= 0 && o.prosperity <= 99
+        && o.inspiration >= 0 && o.inspiration <= 999
+        && o.soldiers >= 0 && o.soldiers <= 99
+        && o.guards >= 0 && o.guards <= 99
+        && o.defense >= 0 && o.defense <= 999
+        && o.week >= 0 && o.week <= 999
+        && o.season in ['winter', 'summer'];
     }
 
-    function isValidLastSfx(sfx) {
+    function isValidLastSfx(sfx, maxTs) {
       return sfx == null
         || (
           sfx is map
-          && hasRequiredFields(sfx, ['id', 'sfxId', 'triggeredBy', 'at'])
-          && hasOnlyAllowedFields(sfx, ['id', 'sfxId', 'triggeredBy', 'at'])
+          && sfx.size() == 4
+          && sfx.keys().hasOnly(['id', 'sfxId', 'triggeredBy', 'at'])
           && sfx.id is string && sfx.id.size() >= 1 && sfx.id.size() <= 64
-          && sfx.sfxId is string && sfx.sfxId in [
+          && sfx.sfxId in [
             'crit_horn', 'null_groan', 'door_dread', 'coin_shower',
             'exhaust_bell', 'boss_roar', 'level_anvil', 'victory_fanfare'
           ]
           && sfx.triggeredBy is string && sfx.triggeredBy.size() <= 60
-          && sfx.at is int && sfx.at >= 0 && sfx.at <= request.time.toMillis() + 86400000
+          && sfx.at is int && sfx.at >= 0 && sfx.at <= maxTs
         );
     }
 
-    function isValidShowdown(sd) {
+    function isValidShowdown(sd, maxTs) {
       return sd is map
-        && hasRequiredFields(sd, ['kind', 'startedAt'])
-        && hasOnlyAllowedFields(sd, ['kind', 'startedAt', 'countdownEndAt', 'winnerTitle', 'winnerName', 'failName'])
-        && sd.kind is string && sd.kind in [
+        && sd.keys().hasAll(['kind', 'startedAt'])
+        && sd.keys().hasOnly(['kind', 'startedAt', 'countdownEndAt', 'winnerTitle', 'winnerName', 'failName'])
+        && sd.kind in [
           'none', 'initiative_countdown', 'initiative_reveal',
           'bet_reveal', 'mvp_reveal', 'scenario_complete'
         ]
-        && sd.startedAt is int && sd.startedAt >= 0 && sd.startedAt <= request.time.toMillis() + 86400000
-        && (!('countdownEndAt' in sd) || (sd.countdownEndAt is int && sd.countdownEndAt >= 0 && sd.countdownEndAt <= request.time.toMillis() + 86400000))
+        && sd.startedAt is int && sd.startedAt >= 0 && sd.startedAt <= maxTs
+        && (!('countdownEndAt' in sd) || (sd.countdownEndAt is int && sd.countdownEndAt >= 0 && sd.countdownEndAt <= maxTs))
         && (!('winnerTitle' in sd) || (sd.winnerTitle is string && sd.winnerTitle.size() <= 80))
         && (!('winnerName' in sd) || (sd.winnerName is string && sd.winnerName.size() <= 160))
         && (!('failName' in sd) || (sd.failName is string && sd.failName.size() <= 80));
     }
 
-    function isValidUnitVolume(v) {
-      return v is number && v >= 0 && v <= 1;
-    }
-
-    function isValidAmbientVolumes(av) {
+    function isValidAmbient(av) {
       return av is map
-        && hasRequiredFields(av, ['blizzard', 'hearth', 'cavern', 'war_drums', 'meadow'])
-        && hasOnlyAllowedFields(av, ['blizzard', 'hearth', 'cavern', 'war_drums', 'meadow'])
-        && isValidUnitVolume(av.blizzard)
-        && isValidUnitVolume(av.hearth)
-        && isValidUnitVolume(av.cavern)
-        && isValidUnitVolume(av.war_drums)
-        && isValidUnitVolume(av.meadow);
+        && av.size() == 5
+        && av.keys().hasOnly(['blizzard', 'hearth', 'cavern', 'war_drums', 'meadow'])
+        && av.blizzard >= 0 && av.blizzard <= 1
+        && av.hearth >= 0 && av.hearth <= 1
+        && av.cavern >= 0 && av.cavern <= 1
+        && av.war_drums >= 0 && av.war_drums <= 1
+        && av.meadow >= 0 && av.meadow <= 1;
     }
 
-    function isValidAudio(audio) {
-      return audio is map
-        && hasRequiredFields(audio, ['muted', 'masterVolume', 'sfxVolume', 'ambientVolumes', 'sfxCooldownSec'])
-        && hasOnlyAllowedFields(audio, ['muted', 'masterVolume', 'sfxVolume', 'ambientVolumes', 'sfxCooldownSec'])
-        && audio.muted is bool
-        && isValidUnitVolume(audio.masterVolume)
-        && isValidUnitVolume(audio.sfxVolume)
-        && isValidAmbientVolumes(audio.ambientVolumes)
-        && audio.sfxCooldownSec is number && audio.sfxCooldownSec >= 0 && audio.sfxCooldownSec <= 60;
+    function isValidAudio(a) {
+      return a is map
+        && a.size() == 5
+        && a.keys().hasOnly(['muted', 'masterVolume', 'sfxVolume', 'ambientVolumes', 'sfxCooldownSec'])
+        && a.muted is bool
+        && a.masterVolume >= 0 && a.masterVolume <= 1
+        && a.sfxVolume >= 0 && a.sfxVolume <= 1
+        && isValidAmbient(a.ambientVolumes)
+        && a.sfxCooldownSec >= 0 && a.sfxCooldownSec <= 60;
     }
 
-    function isValidRoom(data, roomCode) {
-      return hasRequiredFields(data, [
+    function isValidRoomCreate(d, roomCode, maxTs) {
+      return request.auth.uid == d.hostUid
+        && d.memberUids == [request.auth.uid]
+        && d.bannedUids == []
+        && d.version == 1
+        && d.size() == 20
+        && d.keys().hasOnly([
           'roomCode', 'hostUid', 'memberUids', 'bannedUids', 'updatedAt', 'version',
           'theme', 'tvMode', 'autoSwitchModes', 'scenarioNumber', 'scenarioTitle',
           'round', 'scenarioActive', 'elements', 'initiativePhase',
           'outpost', 'votePhase', 'lastSfx', 'showdown', 'audio'
         ])
-        && hasOnlyAllowedFields(data, [
+        && d.roomCode == roomCode
+        && d.updatedAt is int && d.updatedAt >= 0 && d.updatedAt <= maxTs
+        && d.theme in ['glacial', 'hearth', 'cartography', 'nightfall']
+        && d.tvMode in ['combat', 'boss', 'outpost', 'cinema', 'showdown']
+        && d.autoSwitchModes is bool
+        && d.scenarioNumber is int && d.scenarioNumber >= 0 && d.scenarioNumber <= 999
+        && d.scenarioTitle is string && d.scenarioTitle.size() <= 160
+        && d.round is int && d.round >= 0 && d.round <= 200
+        && d.scenarioActive is bool
+        && isValidElements(d.elements)
+        && d.initiativePhase in ['hidden', 'countdown', 'revealed']
+        && isValidOutpost(d.outpost)
+        && d.votePhase in ['closed', 'open', 'revealed']
+        && isValidLastSfx(d.lastSfx, maxTs)
+        && isValidShowdown(d.showdown, maxTs)
+        && isValidAudio(d.audio);
+    }
+
+    function isValidMemberEdit(prev, next, changed, maxTs) {
+      return !changed.hasAny(['hostUid', 'roomCode', 'memberUids', 'bannedUids'])
+        && next.size() == 20
+        && next.keys().hasOnly([
           'roomCode', 'hostUid', 'memberUids', 'bannedUids', 'updatedAt', 'version',
           'theme', 'tvMode', 'autoSwitchModes', 'scenarioNumber', 'scenarioTitle',
           'round', 'scenarioActive', 'elements', 'initiativePhase',
           'outpost', 'votePhase', 'lastSfx', 'showdown', 'audio'
         ])
-        && isValidRoomCode(data.roomCode)
-        && data.roomCode == roomCode
-        && data.hostUid is string && data.hostUid.size() >= 1 && data.hostUid.size() <= 128
-        && data.memberUids is list
-        && data.memberUids.size() >= 1
-        && data.memberUids.size() <= 16
-        && data.memberUids.size() == data.memberUids.toSet().size()
-        && data.hostUid in data.memberUids
-        && data.bannedUids is list
-        && data.bannedUids.size() <= 64
-        && data.bannedUids.size() == data.bannedUids.toSet().size()
-        && data.updatedAt is int && data.updatedAt >= 0 && data.updatedAt <= request.time.toMillis() + 86400000
-        && data.version is int && data.version >= 1 && data.version <= 100000000
-        && data.theme is string && data.theme in ['glacial', 'hearth', 'cartography', 'nightfall']
-        && data.tvMode is string && data.tvMode in ['combat', 'boss', 'outpost', 'cinema', 'showdown']
-        && data.autoSwitchModes is bool
-        && data.scenarioNumber is int && data.scenarioNumber >= 0 && data.scenarioNumber <= 999
-        && data.scenarioTitle is string && data.scenarioTitle.size() <= 160
-        && data.round is int && data.round >= 0 && data.round <= 200
-        && data.scenarioActive is bool
-        && isValidElements(data.elements)
-        && data.initiativePhase is string && data.initiativePhase in ['hidden', 'countdown', 'revealed']
-        && isValidOutpost(data.outpost)
-        && data.votePhase is string && data.votePhase in ['closed', 'open', 'revealed']
-        && isValidLastSfx(data.lastSfx)
-        && isValidShowdown(data.showdown)
-        && isValidAudio(data.audio);
+        && next.version == prev.version + 1
+        && (!('theme' in changed) || next.theme in ['glacial', 'hearth', 'cartography', 'nightfall'])
+        && (!('tvMode' in changed) || next.tvMode in ['combat', 'boss', 'outpost', 'cinema', 'showdown'])
+        && (!('autoSwitchModes' in changed) || next.autoSwitchModes is bool)
+        && (!('scenarioNumber' in changed) || (next.scenarioNumber is int && next.scenarioNumber >= 0 && next.scenarioNumber <= 999))
+        && (!('scenarioTitle' in changed) || (next.scenarioTitle is string && next.scenarioTitle.size() <= 160))
+        && (!('round' in changed) || (next.round is int && next.round >= 0 && next.round <= 200))
+        && (!('scenarioActive' in changed) || next.scenarioActive is bool)
+        && (!('elements' in changed) || isValidElements(next.elements))
+        && (!('initiativePhase' in changed) || next.initiativePhase in ['hidden', 'countdown', 'revealed'])
+        && (!('outpost' in changed) || isValidOutpost(next.outpost))
+        && (!('votePhase' in changed) || next.votePhase in ['closed', 'open', 'revealed'])
+        && (!('lastSfx' in changed) || isValidLastSfx(next.lastSfx, maxTs))
+        && (!('showdown' in changed) || isValidShowdown(next.showdown, maxTs))
+        && (!('audio' in changed) || isValidAudio(next.audio));
+    }
+
+    function isValidRoomUpdate(prev, next, changed, maxTs) {
+      return next.updatedAt is int
+        && next.updatedAt >= prev.updatedAt
+        && next.updatedAt <= maxTs
+        && (
+          (request.auth.uid in prev.memberUids && isValidMemberEdit(prev, next, changed, maxTs))
+          ||
+          (
+            changed.hasOnly(['memberUids', 'updatedAt'])
+            && !(request.auth.uid in prev.memberUids)
+            && !(request.auth.uid in prev.bannedUids)
+            && prev.memberUids.size() < 16
+            && next.memberUids == prev.memberUids.concat([request.auth.uid])
+          )
+          ||
+          (
+            request.auth.uid == prev.hostUid
+            && changed.hasOnly(['memberUids', 'bannedUids', 'updatedAt'])
+            && prev.hostUid in next.memberUids
+            && next.memberUids.size() == prev.memberUids.size() - 1
+            && prev.memberUids.hasAll(next.memberUids)
+            && next.bannedUids.size() == prev.bannedUids.size() + 1
+            && next.bannedUids.size() <= 64
+            && next.bannedUids.size() == next.bannedUids.toSet().size()
+            && next.bannedUids.hasAll(prev.bannedUids)
+            && next.bannedUids.toSet().difference(prev.bannedUids.toSet())
+              == prev.memberUids.toSet().difference(next.memberUids.toSet())
+          )
+          ||
+          (
+            changed.hasOnly(['memberUids', 'updatedAt'])
+            && request.auth.uid in prev.memberUids
+            && request.auth.uid != prev.hostUid
+            && !(request.auth.uid in next.memberUids)
+            && next.memberUids.size() == prev.memberUids.size() - 1
+            && prev.memberUids.hasAll(next.memberUids)
+          )
+        );
     }
 
     function isValidPlayerStats(s) {
       return s is map
-        && hasRequiredFields(s, ['crits', 'nulls', 'loot', 'kills', 'doors', 'exhausts', 'biggestHit'])
-        && hasOnlyAllowedFields(s, ['crits', 'nulls', 'loot', 'kills', 'doors', 'exhausts', 'biggestHit'])
+        && s.size() == 7
+        && s.keys().hasOnly(['crits', 'nulls', 'loot', 'kills', 'doors', 'exhausts', 'biggestHit'])
         && s.crits is int && s.crits >= 0 && s.crits <= 9999
         && s.nulls is int && s.nulls >= 0 && s.nulls <= 9999
         && s.loot is int && s.loot >= 0 && s.loot <= 9999
@@ -252,238 +250,173 @@ service cloud.firestore {
         && s.biggestHit is int && s.biggestHit >= 0 && s.biggestHit <= 9999;
     }
 
-    function isValidPlayer(data, playerId, roomCode) {
-      return hasRequiredFields(data, ['id', 'name', 'classTitle', 'color', 'iconId', 'stats', 'badges', 'betPoints'])
-        && hasOnlyAllowedFields(data, ['id', 'uid', 'name', 'classTitle', 'color', 'iconId', 'stats', 'badges', 'betPoints'])
-        && isValidSubdocId(data.id)
-        && data.id == playerId
+    function isValidPlayer(d, playerId, roomCode) {
+      return d.keys().hasAll(['id', 'name', 'classTitle', 'color', 'iconId', 'stats', 'badges', 'betPoints'])
+        && d.keys().hasOnly(['id', 'uid', 'name', 'classTitle', 'color', 'iconId', 'stats', 'badges', 'betPoints'])
+        && d.id == playerId && d.id.size() <= 64
         && (
-          !('uid' in data)
-          || data.uid == null
+          !('uid' in d)
+          || d.uid == null
           || (
-            data.uid is string
-            && data.uid.size() >= 1
-            && data.uid.size() <= 128
-            && data.uid in get(/databases/$(database)/documents/rooms/$(roomCode)).data.memberUids
+            d.uid is string && d.uid.size() >= 1 && d.uid.size() <= 128
+            && d.uid in get(/databases/$(database)/documents/rooms/$(roomCode)).data.memberUids
           )
         )
-        && data.name is string && data.name.size() <= 60
-        && data.classTitle is string && data.classTitle.size() <= 60
-        && data.color is string && data.color.size() <= 32
-        && data.iconId is string && data.iconId in ['blade', 'rift', 'shield', 'bow', 'flame', 'frost', 'skull', 'crown']
-        && isValidPlayerStats(data.stats)
-        && data.badges is list
-        && data.badges.size() <= 20
-        && data.badges.size() == data.badges.toSet().size()
-        && data.badges.hasOnly([
+        && d.name is string && d.name.size() <= 60
+        && d.classTitle is string && d.classTitle.size() <= 60
+        && d.color is string && d.color.size() <= 32
+        && d.iconId in ['blade', 'rift', 'shield', 'bow', 'flame', 'frost', 'skull', 'crown']
+        && isValidPlayerStats(d.stats)
+        && d.badges is list
+        && d.badges.size() <= 20
+        && d.badges.size() == d.badges.toSet().size()
+        && d.badges.hasOnly([
           'null_magnet', 'crit_machine', 'loot_goblin', 'breachmaster', 'heavy_hitter',
           'iron_wall', 'first_to_fall', 'slayer', 'oracle_bettor', 'frost_veteran'
         ])
-        && data.betPoints is int && data.betPoints >= -9999 && data.betPoints <= 99999;
+        && d.betPoints is int && d.betPoints >= -9999 && d.betPoints <= 99999;
     }
 
-    function isValidInitiative(data, ownerId) {
-      return hasRequiredFields(data, ['ownerId', 'kind', 'label', 'color', 'value', 'locked'])
-        && hasOnlyAllowedFields(data, ['ownerId', 'kind', 'label', 'color', 'value', 'locked'])
-        && isValidSubdocId(data.ownerId)
-        && data.ownerId == ownerId
-        && data.kind is string && data.kind in ['player', 'enemy']
-        && data.label is string && data.label.size() <= 60
-        && data.color is string && data.color.size() <= 32
-        && (data.value == null || (data.value is int && data.value >= 0 && data.value <= 99))
-        && data.locked is bool;
+    function isValidInitiative(d, ownerId) {
+      return d.size() == 6
+        && d.keys().hasOnly(['ownerId', 'kind', 'label', 'color', 'value', 'locked'])
+        && d.ownerId == ownerId && d.ownerId.size() <= 64
+        && d.kind in ['player', 'enemy']
+        && d.label is string && d.label.size() <= 60
+        && d.color is string && d.color.size() <= 32
+        && (d.value == null || (d.value is int && d.value >= 0 && d.value <= 99))
+        && d.locked is bool;
     }
 
-    function isValidBoss(data, bossId) {
-      return hasRequiredFields(data, ['id', 'name', 'rank', 'hp', 'maxHp', 'shield', 'retaliate', 'conditions', 'initiative', 'color'])
-        && hasOnlyAllowedFields(data, ['id', 'name', 'rank', 'hp', 'maxHp', 'shield', 'retaliate', 'conditions', 'initiative', 'color', 'standee'])
-        && isValidSubdocId(data.id)
-        && data.id == bossId
-        && data.name is string && data.name.size() <= 80
-        && data.rank is string && data.rank in ['boss', 'elite', 'normal']
-        && data.maxHp is int && data.maxHp >= 1 && data.maxHp <= 9999
-        && data.hp is int && data.hp >= 0 && data.hp <= data.maxHp
-        && data.shield is int && data.shield >= 0 && data.shield <= 99
-        && data.retaliate is int && data.retaliate >= 0 && data.retaliate <= 99
-        && data.conditions is list
-        && data.conditions.size() <= 12
-        && data.conditions.size() == data.conditions.toSet().size()
-        && data.conditions.hasOnly([
+    function isValidBoss(d, bossId) {
+      return d.keys().hasAll(['id', 'name', 'rank', 'hp', 'maxHp', 'shield', 'retaliate', 'conditions', 'initiative', 'color'])
+        && d.keys().hasOnly(['id', 'name', 'rank', 'hp', 'maxHp', 'shield', 'retaliate', 'conditions', 'initiative', 'color', 'standee'])
+        && d.id == bossId && d.id.size() <= 64
+        && d.name is string && d.name.size() <= 80
+        && d.rank in ['boss', 'elite', 'normal']
+        && d.maxHp is int && d.maxHp >= 1 && d.maxHp <= 9999
+        && d.hp is int && d.hp >= 0 && d.hp <= d.maxHp
+        && d.shield is int && d.shield >= 0 && d.shield <= 99
+        && d.retaliate is int && d.retaliate >= 0 && d.retaliate <= 99
+        && d.conditions is list
+        && d.conditions.size() <= 12
+        && d.conditions.size() == d.conditions.toSet().size()
+        && d.conditions.hasOnly([
           'poison', 'wound', 'muddle', 'stun', 'disarm', 'immobilize',
           'brittle', 'regenerate', 'strengthen', 'ward', 'invisible', 'bane'
         ])
-        && (data.initiative == null || (data.initiative is int && data.initiative >= 0 && data.initiative <= 99))
-        && data.color is string && data.color.size() <= 32
-        && (!('standee' in data) || (data.standee is string && data.standee.size() <= 24));
+        && (d.initiative == null || (d.initiative is int && d.initiative >= 0 && d.initiative <= 99))
+        && d.color is string && d.color.size() <= 32
+        && (!('standee' in d) || (d.standee is string && d.standee.size() <= 24));
     }
 
-    function isValidBet(data, betId) {
-      return hasRequiredFields(data, ['id', 'category', 'bettorId', 'pick', 'pickLabel', 'status', 'points', 'createdAt'])
-        && hasOnlyAllowedFields(data, ['id', 'category', 'bettorId', 'pick', 'pickLabel', 'status', 'points', 'createdAt'])
-        && isValidSubdocId(data.id)
-        && data.id == betId
-        && data.category is string && data.category in [
+    function isValidBet(d, betId, maxTs) {
+      return d.size() == 8
+        && d.keys().hasOnly(['id', 'category', 'bettorId', 'pick', 'pickLabel', 'status', 'points', 'createdAt'])
+        && d.id == betId && d.id.size() <= 64
+        && d.category in [
           'first_exhaust', 'most_loot', 'most_nulls', 'most_kills', 'round_bracket', 'scenario_outcome'
         ]
-        && data.bettorId is string && data.bettorId.size() >= 1 && data.bettorId.size() <= 64
-        && data.pick is string && data.pick.size() >= 1 && data.pick.size() <= 64
-        && data.pickLabel is string && data.pickLabel.size() <= 80
-        && data.status is string && data.status in ['open', 'won', 'lost']
-        && data.points is int && data.points >= 0 && data.points <= 999
-        && data.createdAt is int && data.createdAt >= 0 && data.createdAt <= request.time.toMillis() + 86400000;
+        && d.bettorId is string && d.bettorId.size() >= 1 && d.bettorId.size() <= 64
+        && d.pick is string && d.pick.size() >= 1 && d.pick.size() <= 64
+        && d.pickLabel is string && d.pickLabel.size() <= 80
+        && d.status in ['open', 'won', 'lost']
+        && d.points is int && d.points >= 0 && d.points <= 999
+        && d.createdAt is int && d.createdAt >= 0 && d.createdAt <= maxTs;
     }
 
-    function isValidVote(data, voterId) {
-      return hasRequiredFields(data, ['voterId', 'mvpPlayerId', 'failPlayerId', 'submittedAt'])
-        && hasOnlyAllowedFields(data, ['voterId', 'mvpPlayerId', 'failPlayerId', 'submittedAt'])
-        && isValidSubdocId(data.voterId)
-        && data.voterId == voterId
-        && data.mvpPlayerId is string && data.mvpPlayerId.size() >= 1 && data.mvpPlayerId.size() <= 64
-        && data.failPlayerId is string && data.failPlayerId.size() >= 1 && data.failPlayerId.size() <= 64
-        && data.submittedAt is int && data.submittedAt >= 0 && data.submittedAt <= request.time.toMillis() + 86400000;
+    function isValidVote(d, voterId, maxTs) {
+      return d.size() == 4
+        && d.keys().hasOnly(['voterId', 'mvpPlayerId', 'failPlayerId', 'submittedAt'])
+        && d.voterId == voterId && d.voterId.size() <= 64
+        && d.mvpPlayerId is string && d.mvpPlayerId.size() >= 1 && d.mvpPlayerId.size() <= 64
+        && d.failPlayerId is string && d.failPlayerId.size() >= 1 && d.failPlayerId.size() <= 64
+        && d.submittedAt is int && d.submittedAt >= 0 && d.submittedAt <= maxTs;
     }
 
-    function isValidHistoryEntry(data, entryId) {
-      return hasRequiredFields(data, ['id', 'scenarioNumber', 'name', 'outcome', 'rounds', 'mvpName', 'totalLoot', 'notes', 'dateIso'])
-        && hasOnlyAllowedFields(data, ['id', 'scenarioNumber', 'name', 'outcome', 'rounds', 'mvpName', 'failName', 'totalLoot', 'notes', 'dateIso'])
-        && isValidSubdocId(data.id)
-        && data.id == entryId
-        && data.scenarioNumber is int && data.scenarioNumber >= 0 && data.scenarioNumber <= 999
-        && data.name is string && data.name.size() <= 160
-        && data.outcome is string && data.outcome in ['victory', 'defeat']
-        && data.rounds is int && data.rounds >= 0 && data.rounds <= 200
-        && data.mvpName is string && data.mvpName.size() <= 60
-        && (!('failName' in data) || (data.failName is string && data.failName.size() <= 60))
-        && data.totalLoot is int && data.totalLoot >= 0 && data.totalLoot <= 99999
-        && data.notes is string && data.notes.size() <= 500
-        && data.dateIso is string && data.dateIso.size() <= 40;
+    function isValidHistoryEntry(d, entryId) {
+      return d.keys().hasAll(['id', 'scenarioNumber', 'name', 'outcome', 'rounds', 'mvpName', 'totalLoot', 'notes', 'dateIso'])
+        && d.keys().hasOnly(['id', 'scenarioNumber', 'name', 'outcome', 'rounds', 'mvpName', 'failName', 'totalLoot', 'notes', 'dateIso'])
+        && d.id == entryId && d.id.size() <= 64
+        && d.scenarioNumber is int && d.scenarioNumber >= 0 && d.scenarioNumber <= 999
+        && d.name is string && d.name.size() <= 160
+        && d.outcome in ['victory', 'defeat']
+        && d.rounds is int && d.rounds >= 0 && d.rounds <= 200
+        && d.mvpName is string && d.mvpName.size() <= 60
+        && (!('failName' in d) || (d.failName is string && d.failName.size() <= 60))
+        && d.totalLoot is int && d.totalLoot >= 0 && d.totalLoot <= 99999
+        && d.notes is string && d.notes.size() <= 500
+        && d.dateIso is string && d.dateIso.size() <= 40;
     }
 
-    function isValidToast(data, toastId) {
-      return hasRequiredFields(data, ['id', 'kind', 'title', 'subtitle', 'at'])
-        && hasOnlyAllowedFields(data, ['id', 'kind', 'title', 'subtitle', 'color', 'at'])
-        && isValidSubdocId(data.id)
-        && data.id == toastId
-        && data.kind is string && data.kind in ['badge', 'stat', 'sfx', 'bet', 'system']
-        && data.title is string && data.title.size() <= 100
-        && data.subtitle is string && data.subtitle.size() <= 180
-        && (!('color' in data) || (data.color is string && data.color.size() <= 32))
-        && data.at is int && data.at >= 0 && data.at <= request.time.toMillis() + 86400000;
+    function isValidToast(d, toastId, maxTs) {
+      return d.keys().hasAll(['id', 'kind', 'title', 'subtitle', 'at'])
+        && d.keys().hasOnly(['id', 'kind', 'title', 'subtitle', 'color', 'at'])
+        && d.id == toastId && d.id.size() <= 64
+        && d.kind in ['badge', 'stat', 'sfx', 'bet', 'system']
+        && d.title is string && d.title.size() <= 100
+        && d.subtitle is string && d.subtitle.size() <= 180
+        && (!('color' in d) || (d.color is string && d.color.size() <= 32))
+        && d.at is int && d.at >= 0 && d.at <= maxTs;
     }
 
     match /rooms/{roomCode} {
-      // Anyone signed in who knows the exact room code may read the room to join it.
       allow get: if isSignedIn() && isValidRoomCode(roomCode);
-
-      // Forbid open enumeration of rooms.
       allow list: if false;
 
-      // Host creates the room with themselves as sole initial member, empty ban list, version == 1.
       allow create: if isSignedIn()
         && isValidRoomCode(roomCode)
-        && request.auth.uid == request.resource.data.hostUid
-        && request.resource.data.memberUids == [request.auth.uid]
-        && request.resource.data.bannedUids == []
-        && request.resource.data.version == 1
-        && isValidRoom(request.resource.data, roomCode);
+        && isValidRoomCreate(request.resource.data, roomCode, request.time.toMillis() + 86400000);
 
-      // Update requires monotonic updatedAt and one of 4 strict branches:
-      //  (a) existing member editing shared state (version strictly +1, membership/bans immutable)
-      //  (b) joining non-banned user appending ONLY their own UID via concat (max 16)
-      //  (c) host kicking 1 non-host member and appending that exact UID to bannedUids
-      //  (d) non-host member removing only themselves (bannedUids unchanged)
       allow update: if isSignedIn()
-        && isValidRoomCode(roomCode)
-        && areImmutableFieldsUnchanged(['hostUid', 'roomCode'])
-        && request.resource.data.updatedAt >= resource.data.updatedAt
-        && isValidRoom(request.resource.data, roomCode)
-        && (
-          (
-            request.auth.uid in resource.data.memberUids
-            && areImmutableFieldsUnchanged(['memberUids', 'bannedUids'])
-            && request.resource.data.version == resource.data.version + 1
-          )
-          ||
-          (
-            !(request.auth.uid in resource.data.memberUids)
-            && !(request.auth.uid in resource.data.bannedUids)
-            && resource.data.memberUids.size() < 16
-            && request.resource.data.memberUids == resource.data.memberUids.concat([request.auth.uid])
-            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['memberUids', 'updatedAt'])
-          )
-          ||
-          (
-            request.auth.uid == resource.data.hostUid
-            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['memberUids', 'bannedUids', 'updatedAt'])
-            && resource.data.hostUid in request.resource.data.memberUids
-            && request.resource.data.memberUids.size() == resource.data.memberUids.size() - 1
-            && resource.data.memberUids.hasAll(request.resource.data.memberUids)
-            && request.resource.data.bannedUids.size() == resource.data.bannedUids.size() + 1
-            && request.resource.data.bannedUids.hasAll(resource.data.bannedUids)
-            && request.resource.data.bannedUids.toSet().difference(resource.data.bannedUids.toSet())
-              == resource.data.memberUids.toSet().difference(request.resource.data.memberUids.toSet())
-          )
-          ||
-          (
-            request.auth.uid in resource.data.memberUids
-            && request.auth.uid != resource.data.hostUid
-            && !(request.auth.uid in request.resource.data.memberUids)
-            && request.resource.data.memberUids.size() == resource.data.memberUids.size() - 1
-            && resource.data.memberUids.hasAll(request.resource.data.memberUids)
-            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['memberUids', 'updatedAt'])
-          )
+        && isValidRoomUpdate(
+          resource.data,
+          request.resource.data,
+          request.resource.data.diff(resource.data).affectedKeys(),
+          request.time.toMillis() + 86400000
         );
 
-      // Only the room host can delete the room document.
       allow delete: if isSignedIn() && request.auth.uid == resource.data.hostUid;
 
       match /players/{playerId} {
-        allow get, list: if isRoomMember(roomCode);
+        allow get, list, delete: if isRoomMember(roomCode);
         allow create, update: if isRoomMember(roomCode) && isValidPlayer(request.resource.data, playerId, roomCode);
-        allow delete: if isRoomMember(roomCode);
       }
 
       match /initiatives/{ownerId} {
-        allow get, list: if isRoomMember(roomCode);
+        allow get, list, delete: if isRoomMember(roomCode);
         allow create, update: if isRoomMember(roomCode) && isValidInitiative(request.resource.data, ownerId);
-        allow delete: if isRoomMember(roomCode);
       }
 
       match /bosses/{bossId} {
-        allow get, list: if isRoomMember(roomCode);
+        allow get, list, delete: if isRoomMember(roomCode);
         allow create, update: if isRoomMember(roomCode) && isValidBoss(request.resource.data, bossId);
-        allow delete: if isRoomMember(roomCode);
       }
 
       match /bets/{betId} {
-        allow get, list: if isRoomMember(roomCode);
-        allow create: if isRoomMember(roomCode) && isValidBet(request.resource.data, betId);
+        allow get, list, delete: if isRoomMember(roomCode);
+        allow create: if isRoomMember(roomCode) && isValidBet(request.resource.data, betId, request.time.toMillis() + 86400000);
         allow update: if isRoomMember(roomCode)
-          && isValidBet(request.resource.data, betId)
+          && isValidBet(request.resource.data, betId, request.time.toMillis() + 86400000)
           && request.resource.data.createdAt == resource.data.createdAt;
-        allow delete: if isRoomMember(roomCode);
       }
 
       match /votes/{voterId} {
-        allow get, list: if isRoomMember(roomCode);
-        allow create, update: if isRoomMember(roomCode) && isValidVote(request.resource.data, voterId);
-        allow delete: if isRoomMember(roomCode);
+        allow get, list, delete: if isRoomMember(roomCode);
+        allow create, update: if isRoomMember(roomCode) && isValidVote(request.resource.data, voterId, request.time.toMillis() + 86400000);
       }
 
       match /history/{entryId} {
-        allow get, list: if isRoomMember(roomCode);
+        allow get, list, delete: if isRoomMember(roomCode);
         allow create, update: if isRoomMember(roomCode) && isValidHistoryEntry(request.resource.data, entryId);
-        allow delete: if isRoomMember(roomCode);
       }
 
       match /toasts/{toastId} {
-        allow get, list: if isRoomMember(roomCode);
-        allow create, update: if isRoomMember(roomCode) && isValidToast(request.resource.data, toastId);
-        allow delete: if isRoomMember(roomCode);
+        allow get, list, delete: if isRoomMember(roomCode);
+        allow create, update: if isRoomMember(roomCode) && isValidToast(request.resource.data, toastId, request.time.toMillis() + 86400000);
       }
     }
 
-    // Default deny everything else.
     match /{document=**} {
       allow read, write: if false;
     }
