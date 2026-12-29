@@ -243,10 +243,15 @@ export const CombatWarRoom: React.FC<CombatWarRoomProps> = ({
   };
 
   const handleAdjustRound = (delta: number) => {
-    onMutate((prev) => ({
-      ...prev,
-      round: Math.max(1, Math.min(200, prev.round + delta)),
-    }));
+    onMutate((prev) => {
+      const nextRound = Math.max(1, Math.min(200, prev.round + delta));
+      const shouldDecay = delta > 0 && nextRound > prev.round;
+      return {
+        ...prev,
+        round: nextRound,
+        ...(shouldDecay ? { elements: decayElements(prev.elements) } : {}),
+      };
+    });
   };
 
   const handleStartCountdown = () => {
