@@ -34,6 +34,7 @@ import {
   uid,
 } from '../../lib/constants';
 import { getBadgeById } from '../../lib/badges';
+import { settleOpenBets } from '../../lib/betSettlement';
 import {
   BadgeIcon,
   ClassCrest,
@@ -127,22 +128,27 @@ export const CombatWarRoom: React.FC<CombatWarRoomProps> = ({
     const now = Date.now();
     const trimmedNote = endNote.trim().slice(0, 240);
     onEndScenarioRecap?.(trimmedNote);
-    onMutate((prev) => ({
-      ...prev,
-      scenarioActive: false,
-      tvMode: prev.autoSwitchModes ? 'showdown' : prev.tvMode,
-      lastSfx: {
-        id: uid('sfx'),
-        sfxId: endOutcome === 'victory' ? 'victory_fanfare' : 'exhaust_bell',
-        triggeredBy: 'TV Host',
-        at: now,
-      },
-      showdown: {
-        kind: 'scenario_complete',
-        startedAt: now,
-        winnerTitle: endOutcome === 'victory' ? 'Victory!' : 'Defeat',
-      },
-    }));
+    onMutate((prev) => {
+      const settled = settleOpenBets(prev, endOutcome);
+      return {
+        ...prev,
+        scenarioActive: false,
+        bets: settled.bets,
+        players: settled.players,
+        tvMode: prev.autoSwitchModes ? 'showdown' : prev.tvMode,
+        lastSfx: {
+          id: uid('sfx'),
+          sfxId: endOutcome === 'victory' ? 'victory_fanfare' : 'exhaust_bell',
+          triggeredBy: 'TV Host',
+          at: now,
+        },
+        showdown: {
+          kind: 'scenario_complete',
+          startedAt: now,
+          winnerTitle: endOutcome === 'victory' ? 'Victory!' : 'Defeat',
+        },
+      };
+    });
     setEndOpen(false);
   };
 
@@ -1482,6 +1488,22 @@ export const CombatWarRoom: React.FC<CombatWarRoomProps> = ({
                 }}
               />
             </div>
+
+            {room.bets.some((b) => b.status === 'open') && (
+              <div
+                className="rounded-md border px-3 py-2 text-xs font-semibold"
+                style={{
+                  borderColor: 'color-mix(in srgb, var(--fh-warning) 45%, var(--fh-border))',
+                  backgroundColor: 'color-mix(in srgb, var(--fh-warning) 10%, var(--fh-surface-2))',
+                  color: 'var(--fh-warning)',
+                }}
+              >
+                {(() => {
+                  const openCount = room.bets.filter((b) => b.status === 'open').length;
+                  return `${openCount} open side-bet${openCount === 1 ? '' : 's'} will be automatically settled based on this outcome.`;
+                })()}
+              </div>
+            )}
 
             <div className="flex justify-end gap-2">
               <button

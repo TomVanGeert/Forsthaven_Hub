@@ -18,6 +18,7 @@ import {
   ROUND_BRACKET_OPTIONS,
   uid,
 } from '../../lib/constants';
+import { settleOpenBets } from '../../lib/betSettlement';
 import { ClassCrest } from '../Icons';
 import { haptic, UndoItem } from './UndoToast';
 
@@ -26,19 +27,6 @@ export interface BetsTabProps {
   activePlayer: Player;
   onMutate: (mutator: (prev: RoomState) => RoomState, evaluateBadges?: boolean) => void;
   onPushUndo: (item: UndoItem) => void;
-}
-
-function getRoundBracket(round: number): string {
-  if (round <= 6) return '1-6';
-  if (round <= 10) return '7-10';
-  if (round <= 14) return '11-14';
-  return '15+';
-}
-
-function computeTopIds(players: Player[], getVal: (p: Player) => number): string[] {
-  const max = Math.max(0, ...players.map(getVal));
-  if (max === 0) return [];
-  return players.filter((p) => getVal(p) === max).map((p) => p.id);
 }
 
 export function BetsTab({
@@ -174,58 +162,15 @@ export function BetsTab({
   const handleSettleBets = () => {
     haptic([24, 32, 42]);
     const now = Date.now();
-    const roundBracket = getRoundBracket(room.round);
-    const mostLoot = computeTopIds(room.players, (p) => p.stats.loot);
-    const mostNulls = computeTopIds(room.players, (p) => p.stats.nulls);
-    const mostKills = computeTopIds(room.players, (p) => p.stats.kills);
-    const exhaustFallback =
-      firstExhaustWinner ||
-      room.players.find((p) => p.stats.exhausts > 0)?.id ||
-      '';
-
-    const pointsAdded = new Map<string, number>();
 
     onMutate((prev) => {
-      const nextBets: SideBet[] = prev.bets.map((bet) => {
-        if (bet.status !== 'open') return bet;
-        let won = false;
-        switch (bet.category) {
-          case 'first_exhaust':
-            won = Boolean(exhaustFallback && bet.pick === exhaustFallback);
-            break;
-          case 'most_loot':
-            won = mostLoot.includes(bet.pick);
-            break;
-          case 'most_nulls':
-            won = mostNulls.includes(bet.pick);
-            break;
-          case 'most_kills':
-            won = mostKills.includes(bet.pick);
-            break;
-          case 'round_bracket':
-            won = bet.pick === roundBracket;
-            break;
-          case 'scenario_outcome':
-            won = bet.pick === settleOutcome;
-            break;
-        }
-        if (won) {
-          pointsAdded.set(bet.bettorId, (pointsAdded.get(bet.bettorId) ?? 0) + bet.points);
-        }
-        return { ...bet, status: won ? 'won' : 'lost' };
-      });
-
-      const nextPlayers = prev.players.map((p) => {
-        const gain = pointsAdded.get(p.id) ?? 0;
-        return gain > 0 ? { ...p, betPoints: p.betPoints + gain } : p;
-      });
-
-      const topWinner = [...nextPlayers].sort((a, b) => b.betPoints - a.betPoints)[0];
+      const settled = settleOpenBets(prev, settleOutcome, firstExhaustWinner);
+      const topWinner = [...settled.players].sort((a, b) => b.betPoints - a.betPoints)[0];
 
       return {
         ...prev,
-        bets: nextBets,
-        players: nextPlayers,
+        bets: settled.bets,
+        players: settled.players,
         tvMode: prev.autoSwitchModes ? 'showdown' : prev.tvMode,
         showdown: {
           kind: 'bet_reveal',

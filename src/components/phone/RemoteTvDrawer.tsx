@@ -29,6 +29,7 @@ import {
   TV_MODES,
   uid,
 } from '../../lib/constants';
+import { settleOpenBets } from '../../lib/betSettlement';
 import { haptic, useDialogLightDismiss } from './UndoToast';
 
 export interface SetupNextScenarioOptions {
@@ -501,9 +502,12 @@ export function RemoteTvDrawer({
     haptic([30, 40, 60]);
     const now = Date.now();
     onMutate((prev) => {
+      const settled = settleOpenBets(prev, outcome);
       const next: RoomState = {
         ...prev,
         scenarioActive: false,
+        bets: settled.bets,
+        players: settled.players,
         tvMode: prev.autoSwitchModes ? 'showdown' : prev.tvMode,
         lastSfx:
           outcome === 'victory'

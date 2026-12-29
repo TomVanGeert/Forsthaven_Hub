@@ -15,9 +15,10 @@ import {
   Trophy,
   Vote,
 } from 'lucide-react';
-import type { Player, RoomState, TVModeId } from '../../types/room';
+import type { Player, RoomState, ScenarioOutcome, TVModeId } from '../../types/room';
 import { BET_CATEGORY_MAP } from '../../lib/constants';
 import { getBadgeById } from '../../lib/badges';
+import { describeBetOutcome, settleOpenBets } from '../../lib/betSettlement';
 import { audioEngine } from '../../lib/audio';
 import { BadgeIcon, ClassCrest, FrosthavenCrest } from '../Icons';
 import {
@@ -206,14 +207,33 @@ export const ShowdownStage: React.FC<ShowdownStageProps> = ({
 
   const triggerShowdown = (kind: RoomState['showdown']['kind'], extra?: Partial<RoomState['showdown']>) => {
     onUnlockAudio();
-    onMutate((prev) => ({
-      ...prev,
-      showdown: {
-        kind,
-        startedAt: Date.now(),
-        ...extra,
-      },
-    }));
+    onMutate((prev) => {
+      if (kind === 'scenario_complete') {
+        const outcome: ScenarioOutcome = extra?.winnerTitle?.toLowerCase().includes('defeat')
+          ? 'defeat'
+          : 'victory';
+        const settled = settleOpenBets(prev, outcome);
+        return {
+          ...prev,
+          scenarioActive: false,
+          bets: settled.bets,
+          players: settled.players,
+          showdown: {
+            kind,
+            startedAt: Date.now(),
+            ...extra,
+          },
+        };
+      }
+      return {
+        ...prev,
+        showdown: {
+          kind,
+          startedAt: Date.now(),
+          ...extra,
+        },
+      };
+    });
   };
 
   const isCurrentLogged = useMemo(() => {
@@ -786,11 +806,15 @@ export const ShowdownStage: React.FC<ShowdownStageProps> = ({
 
   // 5. Scenario Complete (Victory / Defeat Banner)
   if (showdown.kind === 'scenario_complete') {
-    const isDefeat = showdown.winnerTitle?.toLowerCase().includes('defeat');
+    const isDefeat = showdown.winnerTitle?.toLowerCase().includes('defeat') ?? false;
+    const scenarioOutcome: ScenarioOutcome = isDefeat ? 'defeat' : 'victory';
     const accent = isDefeat ? 'var(--fh-danger)' : 'var(--fh-success)';
     const badgeEntries = room.players.flatMap((p) =>
       p.badges.map((badgeId) => ({ player: p, badgeId, def: getBadgeById(badgeId) })),
     );
+    const wonCount = room.bets.filter((b) => b.status === 'won').length;
+    const lostCount = room.bets.filter((b) => b.status === 'lost').length;
+    const openCount = room.bets.filter((b) => b.status === 'open').length;
 
     return (
       <div className="relative z-10 mx-auto flex min-h-dvh w-full max-w-6xl flex-col items-center justify-center gap-7 px-6 pb-24 pt-20">
@@ -846,6 +870,146 @@ export const ShowdownStage: React.FC<ShowdownStageProps> = ({
             </div>
           ))}
         </div>
+
+        {/* Side-Bet Results */}
+        {room.bets.length > 0 && (
+          <section className="fh-panel w-full p-5" aria-label="Side-bet results">
+            <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+              <div className="flex flex-wrap items-center gap-2.5">
+                <Coins className="h-5 w-5" style={{ color: 'var(--fh-warning)' }} />
+                <h2
+                  className="fh-display text-base font-bold uppercase tracking-wider"
+                  style={{ color: 'var(--fh-text-heading)' }}
+                >
+                  Side-Bet Results
+                </h2>
+                <span
+                  className="fh-tabular rounded-full border px-2.5 py-0.5 text-[0.68rem] font-black uppercase tracking-wider"
+                  style={{
+                    borderColor: 'color-mix(in srgb, var(--fh-warning) 45%, var(--fh-border))',
+                    backgroundColor: 'color-mix(in srgb, var(--fh-warning) 14%, var(--fh-surface-2))',
+                    color: 'var(--fh-warning)',
+                  }}
+                >
+                  {wonCount} Won &middot; {lostCount} Lost{openCount > 0 ? ` · ${openCount} Open` : ''}
+                </span>
+              </div>
+
+              {/* Updated Bettor Leaderboard Pills */}
+              <div className="flex flex-wrap items-center gap-1.5">
+                {betLeaderboard.map((p, idx) => (
+                  <span
+                    key={p.id}
+                    className="fh-tabular flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[0.68rem] font-bold"
+                    style={{
+                      borderColor:
+                        idx === 0 && p.betPoints > 0
+                          ? 'var(--fh-warning)'
+                          : 'var(--fh-border)',
+                      backgroundColor:
+                        idx === 0 && p.betPoints > 0
+                          ? 'color-mix(in srgb, var(--fh-warning) 16%, var(--fh-surface-2))'
+                          : 'var(--fh-surface-2)',
+                      color: 'var(--fh-text-heading)',
+                    }}
+                  >
+                    {idx === 0 && p.betPoints > 0 && (
+                      <Crown className="h-3 w-3 shrink-0" style={{ color: 'var(--fh-warning)' }} />
+                    )}
+                    <span style={{ color: p.color }}>{p.name}</span>
+                    <span className="text-[var(--fh-text-muted)]">&middot;</span>
+                    <span>{p.betPoints} pts</span>
+                  </span>
+                ))}
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
+              {room.bets.map((bet) => {
+                const bettor = playerMap.get(bet.bettorId);
+                const catMeta = BET_CATEGORY_MAP[bet.category];
+                const isWon = bet.status === 'won';
+                const isLost = bet.status === 'lost';
+                const statusColor = isWon
+                  ? '#34d399'
+                  : isLost
+                    ? '#fb7185'
+                    : 'var(--fh-warning)';
+
+                return (
+                  <div
+                    key={bet.id}
+                    className="flex flex-col justify-between gap-2 rounded-xl border p-3"
+                    style={{
+                      borderColor: isWon
+                        ? 'rgba(52, 211, 153, 0.5)'
+                        : isLost
+                          ? 'rgba(244, 63, 94, 0.3)'
+                          : 'var(--fh-border)',
+                      backgroundColor: isWon
+                        ? 'rgba(16, 185, 129, 0.08)'
+                        : 'var(--fh-surface-2)',
+                    }}
+                  >
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="flex min-w-0 items-center gap-2">
+                        {bettor && (
+                          <ClassCrest iconId={bettor.iconId} color={bettor.color} size={24} />
+                        )}
+                        <div className="min-w-0">
+                          <div
+                            className="truncate text-sm font-extrabold leading-tight"
+                            style={{ color: 'var(--fh-text-heading)' }}
+                          >
+                            {bettor?.name ?? 'Hero'}
+                          </div>
+                          <div
+                            className="truncate text-[0.65rem] font-bold uppercase tracking-wider"
+                            style={{ color: 'var(--fh-text-muted)' }}
+                          >
+                            {catMeta?.shortLabel ?? bet.category}
+                          </div>
+                        </div>
+                      </div>
+
+                      <span
+                        className="fh-tabular shrink-0 rounded-full border px-2 py-0.5 text-[0.64rem] font-black uppercase tracking-wider"
+                        style={{
+                          borderColor: isWon
+                            ? 'rgba(52, 211, 153, 0.6)'
+                            : isLost
+                              ? 'rgba(251, 113, 133, 0.45)'
+                              : 'var(--fh-border)',
+                          backgroundColor: isWon
+                            ? 'rgba(16, 185, 129, 0.2)'
+                            : isLost
+                              ? 'rgba(244, 63, 94, 0.14)'
+                              : 'rgba(255,255,255,0.05)',
+                          color: statusColor,
+                        }}
+                      >
+                        {isWon ? `WON +${bet.points} pts` : isLost ? 'LOST' : 'OPEN'}
+                      </span>
+                    </div>
+
+                    <div className="flex flex-col gap-0.5 text-xs">
+                      <div className="truncate text-[var(--fh-text-heading)]">
+                        <span className="font-semibold text-[var(--fh-text-muted)]">Pick: </span>
+                        <span className="font-bold">{bet.pickLabel}</span>
+                      </div>
+                      <div className="truncate text-[var(--fh-text-muted)]">
+                        <span className="font-semibold">Actual: </span>
+                        <span className="font-bold text-[var(--fh-text-heading)]">
+                          {describeBetOutcome(bet.category, room, scenarioOutcome)}
+                        </span>
+                      </div>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </section>
+        )}
 
         {badgeEntries.length > 0 && (
           <section className="fh-panel w-full p-5">
