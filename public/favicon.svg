@@ -1,0 +1,49 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="64" y2="64" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#0d2234" />
+      <stop offset="100%" stop-color="#050d15" />
+    </linearGradient>
+    <linearGradient id="ice" x1="32" y1="6" x2="32" y2="58" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#e0f2fe" />
+      <stop offset="48%" stop-color="#38bdf8" />
+      <stop offset="100%" stop-color="#0284c7" />
+    </linearGradient>
+    <linearGradient id="hearth" x1="32" y1="22" x2="32" y2="42" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#fef08a" />
+      <stop offset="55%" stop-color="#f59e0b" />
+      <stop offset="100%" stop-color="#ea580c" />
+    </linearGradient>
+  </defs>
+  <!-- Chamfered obsidian shield frame -->
+  <polygon
+    points="14,3 50,3 61,14 61,50 50,61 14,61 3,50 3,14"
+    fill="url(#bg)"
+    stroke="#38bdf8"
+    stroke-opacity="0.55"
+    stroke-width="2"
+  />
+  <!-- Outer frost-crystal hex diamond -->
+  <polygon
+    points="32,8 52,21 52,43 32,56 12,43 12,21"
+    fill="#0a1a29"
+    stroke="url(#ice)"
+    stroke-width="2.5"
+    stroke-linejoin="miter"
+  />
+  <!-- Four cardinal frost spears -->
+  <path
+    d="M32 6L36 22L32 18L28 22Z M32 58L28 42L32 46L36 42Z M8 32L22 28L18 32L22 36Z M56 32L42 36L46 32L42 28Z"
+    fill="url(#ice)"
+  />
+  <!-- Inner carved hearth diamond -->
+  <polygon
+    points="32,21 43,32 32,43 21,32"
+    fill="url(#hearth)"
+    stroke="#fff7ed"
+    stroke-opacity="0.85"
+    stroke-width="1.5"
+  />
+  <!-- Core glint -->
+  <polygon points="32,27 37,32 32,37 27,32" fill="#07111a" fill-opacity="0.35" />
+</svg>

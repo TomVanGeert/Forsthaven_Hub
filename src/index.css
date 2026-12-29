@@ -1,0 +1,803 @@
+@import "tailwindcss";
+
+@theme {
+  --font-display: "Cinzel", Georgia, "Times New Roman", serif;
+  --font-sans: "Outfit", ui-sans-serif, system-ui, -apple-system, sans-serif;
+}
+
+/* ==========================================================================
+   Frosthaven War Room — Theme Tokens
+   4 TV themes keyed on [data-theme="..."] + dark-locked [data-surface="phone"]
+   ========================================================================== */
+
+:root,
+[data-theme="glacial"] {
+  color-scheme: only dark;
+
+  --fh-bg: #07111a;
+  --fh-bg-2: #0a1826;
+  --fh-bg-vignette: radial-gradient(
+      ellipse 80% 60% at 50% -10%,
+      rgba(56, 189, 248, 0.14),
+      transparent 65%
+    ),
+    radial-gradient(
+      ellipse 60% 50% at 100% 100%,
+      rgba(125, 211, 252, 0.08),
+      transparent 60%
+    ),
+    linear-gradient(180deg, #07111a 0%, #0a1622 50%, #050c13 100%);
+
+  --fh-surface: #0d1e2d;
+  --fh-surface-2: #12283b;
+  --fh-surface-3: #18344c;
+  --fh-surface-glass: rgba(13, 30, 45, 0.78);
+  --fh-surface-grad: linear-gradient(
+    180deg,
+    rgba(24, 52, 76, 0.92) 0%,
+    rgba(13, 30, 45, 0.95) 38%,
+    rgba(8, 20, 31, 0.98) 100%
+  );
+
+  --fh-border: rgba(148, 210, 248, 0.24);
+  --fh-border-strong: rgba(125, 211, 252, 0.52);
+  --fh-bevel-top: rgba(232, 244, 252, 0.34);
+  --fh-bevel-bottom: rgba(4, 12, 20, 0.75);
+
+  --fh-text: #e2eff8;
+  --fh-text-heading: #e8f4fc;
+  --fh-text-muted: #93b4cc;
+  --fh-text-subtle: #6688a3;
+
+  --fh-accent: #38bdf8;
+  --fh-accent-2: #7dd3fc;
+  --fh-accent-ink: #04131f;
+  --fh-accent-glow: rgba(56, 189, 248, 0.36);
+  --fh-accent-soft: rgba(56, 189, 248, 0.14);
+
+  --fh-success: #34d399;
+  --fh-warning: #fbbf24;
+  --fh-danger: #f87171;
+  --fh-crit: #fde047;
+  --fh-null: #fb7185;
+
+  --fh-shimmer-color: rgba(186, 230, 253, 0.18);
+  --fh-scrollbar-track: #07111a;
+  --fh-scrollbar-thumb: #2b4c68;
+  --fh-panel-shadow: 0 14px 34px rgba(2, 8, 15, 0.6);
+  --fh-selection-bg: rgba(56, 189, 248, 0.32);
+  --fh-selection-ink: #f0f9ff;
+}
+
+[data-theme="hearth"] {
+  color-scheme: only dark;
+
+  --fh-bg: #160f0c;
+  --fh-bg-2: #1f1410;
+  --fh-bg-vignette: radial-gradient(
+      ellipse 80% 60% at 50% -10%,
+      rgba(245, 158, 11, 0.15),
+      transparent 62%
+    ),
+    radial-gradient(
+      ellipse 65% 55% at 0% 100%,
+      rgba(251, 146, 60, 0.1),
+      transparent 60%
+    ),
+    linear-gradient(180deg, #1a110d 0%, #160f0c 55%, #0e0907 100%);
+
+  --fh-surface: #251913;
+  --fh-surface-2: #312119;
+  --fh-surface-3: #3e2a20;
+  --fh-surface-glass: rgba(37, 25, 19, 0.82);
+  --fh-surface-grad: linear-gradient(
+    180deg,
+    rgba(62, 42, 32, 0.92) 0%,
+    rgba(37, 25, 19, 0.95) 40%,
+    rgba(24, 15, 11, 0.98) 100%
+  );
+
+  --fh-border: rgba(245, 180, 110, 0.24);
+  --fh-border-strong: rgba(251, 146, 60, 0.54);
+  --fh-bevel-top: rgba(255, 232, 198, 0.28);
+  --fh-bevel-bottom: rgba(10, 5, 3, 0.8);
+
+  --fh-text: #f5ebe0;
+  --fh-text-heading: #fff4e6;
+  --fh-text-muted: #c9ab91;
+  --fh-text-subtle: #967860;
+
+  --fh-accent: #f59e0b;
+  --fh-accent-2: #fb923c;
+  --fh-accent-ink: #1a0d02;
+  --fh-accent-glow: rgba(245, 158, 11, 0.36);
+  --fh-accent-soft: rgba(245, 158, 11, 0.16);
+
+  --fh-success: #4ade80;
+  --fh-warning: #facc15;
+  --fh-danger: #f87171;
+  --fh-crit: #fef08a;
+  --fh-null: #fb7185;
+
+  --fh-shimmer-color: rgba(253, 186, 116, 0.2);
+  --fh-scrollbar-track: #160f0c;
+  --fh-scrollbar-thumb: #5c3f2e;
+  --fh-panel-shadow: 0 14px 34px rgba(8, 3, 1, 0.65);
+  --fh-selection-bg: rgba(245, 158, 11, 0.34);
+  --fh-selection-ink: #fffbeb;
+}
+
+[data-theme="cartography"] {
+  color-scheme: light;
+
+  --fh-bg: #ebe1cc;
+  --fh-bg-2: #e3d6ba;
+  --fh-bg-vignette: radial-gradient(
+      ellipse 85% 65% at 50% 0%,
+      rgba(255, 250, 235, 0.62),
+      transparent 70%
+    ),
+    radial-gradient(
+      ellipse 70% 60% at 100% 100%,
+      rgba(154, 116, 50, 0.14),
+      transparent 65%
+    ),
+    linear-gradient(180deg, #efe7d5 0%, #e6dac1 55%, #d9cba8 100%);
+
+  --fh-surface: #dfd2b4;
+  --fh-surface-2: #e8dcc2;
+  --fh-surface-3: #d4c4a0;
+  --fh-surface-glass: rgba(235, 225, 204, 0.88);
+  --fh-surface-grad: linear-gradient(
+    180deg,
+    rgba(246, 239, 222, 0.96) 0%,
+    rgba(227, 214, 186, 0.96) 55%,
+    rgba(212, 196, 160, 0.98) 100%
+  );
+
+  --fh-border: rgba(154, 116, 50, 0.42);
+  --fh-border-strong: rgba(122, 88, 32, 0.72);
+  --fh-bevel-top: rgba(255, 252, 240, 0.72);
+  --fh-bevel-bottom: rgba(88, 63, 28, 0.28);
+
+  --fh-text: #2c2218;
+  --fh-text-heading: #1f170f;
+  --fh-text-muted: #5a4733;
+  --fh-text-subtle: #786248;
+
+  --fh-accent: #9a7432;
+  --fh-accent-2: #75531a;
+  --fh-accent-ink: #fdf8ee;
+  --fh-accent-glow: rgba(154, 116, 50, 0.28);
+  --fh-accent-soft: rgba(154, 116, 50, 0.14);
+
+  --fh-success: #15803d;
+  --fh-warning: #b45309;
+  --fh-danger: #b91c1c;
+  --fh-crit: #a16207;
+  --fh-null: #9f1239;
+
+  --fh-shimmer-color: rgba(154, 116, 50, 0.16);
+  --fh-scrollbar-track: #dfd2b4;
+  --fh-scrollbar-thumb: #9a7432;
+  --fh-panel-shadow: 0 10px 26px rgba(44, 34, 24, 0.16);
+  --fh-selection-bg: rgba(154, 116, 50, 0.26);
+  --fh-selection-ink: #1f170f;
+}
+
+[data-theme="nightfall"] {
+  color-scheme: only dark;
+
+  --fh-bg: #000000;
+  --fh-bg-2: #04070b;
+  --fh-bg-vignette: radial-gradient(
+      ellipse 75% 55% at 50% -12%,
+      rgba(34, 211, 238, 0.11),
+      transparent 60%
+    ),
+    linear-gradient(180deg, #000000 0%, #03060a 100%);
+
+  --fh-surface: #0a0d12;
+  --fh-surface-2: #10161e;
+  --fh-surface-3: #161f2b;
+  --fh-surface-glass: rgba(10, 13, 18, 0.88);
+  --fh-surface-grad: linear-gradient(
+    180deg,
+    rgba(20, 27, 38, 0.94) 0%,
+    rgba(10, 13, 18, 0.98) 45%,
+    rgba(3, 5, 8, 1) 100%
+  );
+
+  --fh-border: rgba(34, 211, 238, 0.22);
+  --fh-border-strong: rgba(34, 211, 238, 0.62);
+  --fh-bevel-top: rgba(207, 250, 254, 0.34);
+  --fh-bevel-bottom: rgba(0, 0, 0, 0.95);
+
+  --fh-text: #e6f6fa;
+  --fh-text-heading: #f0fdff;
+  --fh-text-muted: #8cb2bf;
+  --fh-text-subtle: #5c7c88;
+
+  --fh-accent: #22d3ee;
+  --fh-accent-2: #67e8f9;
+  --fh-accent-ink: #021318;
+  --fh-accent-glow: rgba(34, 211, 238, 0.42);
+  --fh-accent-soft: rgba(34, 211, 238, 0.14);
+
+  --fh-success: #2dd4bf;
+  --fh-warning: #fbbf24;
+  --fh-danger: #f87171;
+  --fh-crit: #fef08a;
+  --fh-null: #fb7185;
+
+  --fh-shimmer-color: rgba(103, 232, 249, 0.2);
+  --fh-scrollbar-track: #000000;
+  --fh-scrollbar-thumb: #1f4854;
+  --fh-panel-shadow: 0 12px 30px rgba(0, 0, 0, 0.85);
+  --fh-selection-bg: rgba(34, 211, 238, 0.32);
+  --fh-selection-ink: #ecfeff;
+}
+
+/* ==========================================================================
+   Phone Surface Override
+   Phones ALWAYS stay on crisp high-contrast dark mode while inheriting
+   --fh-accent, --fh-accent-2, and --fh-accent-glow from the active TV theme.
+   ========================================================================== */
+
+[data-surface="phone"] {
+  color-scheme: only dark;
+
+  --fh-bg: #060b11;
+  --fh-bg-2: #0c141d;
+  --fh-bg-vignette: radial-gradient(
+      ellipse 100% 45% at 50% 0%,
+      var(--fh-accent-soft),
+      transparent 65%
+    ),
+    linear-gradient(180deg, #060b11 0%, #091119 100%);
+
+  --fh-surface: #0e1722;
+  --fh-surface-2: #152232;
+  --fh-surface-3: #1d2e42;
+  --fh-surface-glass: rgba(14, 23, 34, 0.9);
+  --fh-surface-grad: linear-gradient(
+    180deg,
+    rgba(24, 38, 56, 0.96) 0%,
+    rgba(14, 23, 34, 0.98) 50%,
+    rgba(9, 15, 22, 1) 100%
+  );
+
+  --fh-border: rgba(226, 238, 248, 0.18);
+  --fh-border-strong: var(--fh-accent);
+  --fh-bevel-top: rgba(240, 248, 255, 0.24);
+  --fh-bevel-bottom: rgba(2, 6, 12, 0.85);
+
+  --fh-text: #eef5fb;
+  --fh-text-heading: #f8fcff;
+  --fh-text-muted: #a6bdd1;
+  --fh-text-subtle: #70889e;
+
+  --fh-accent-ink: #070b10;
+  --fh-accent-soft: color-mix(in srgb, var(--fh-accent) 18%, transparent);
+
+  --fh-success: #34d399;
+  --fh-warning: #fbbf24;
+  --fh-danger: #f87171;
+  --fh-crit: #fde047;
+  --fh-null: #fb7185;
+
+  --fh-shimmer-color: rgba(255, 255, 255, 0.14);
+  --fh-scrollbar-track: #060b11;
+  --fh-scrollbar-thumb: #2b3f54;
+  --fh-panel-shadow: 0 8px 24px rgba(0, 0, 0, 0.55);
+  --fh-selection-bg: var(--fh-accent-soft);
+  --fh-selection-ink: #f8fcff;
+
+  /* Re-specify inherited color properties across color-scheme boundary */
+  background: var(--fh-bg-vignette);
+  background-color: var(--fh-bg);
+  color: var(--fh-text);
+  accent-color: var(--fh-accent);
+}
+
+/* Bright antique brass accents when TV is in light Cartography theme */
+[data-theme="cartography"] [data-surface="phone"],
+[data-theme="cartography"][data-surface="phone"] {
+  --fh-accent: #d4a84f;
+  --fh-accent-2: #e8c77b;
+  --fh-accent-glow: rgba(212, 168, 79, 0.36);
+  --fh-accent-soft: rgba(212, 168, 79, 0.18);
+  --fh-accent-ink: #171104;
+  --fh-border-strong: rgba(212, 168, 79, 0.65);
+  accent-color: var(--fh-accent);
+}
+
+/* ==========================================================================
+   Base Document Styles
+   ========================================================================== */
+
+@layer base {
+  html {
+    background-color: var(--fh-bg);
+    color: var(--fh-text);
+    font-family: var(--font-sans);
+    accent-color: var(--fh-accent);
+    scrollbar-color: var(--fh-scrollbar-thumb) var(--fh-scrollbar-track);
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    text-size-adjust: 100%;
+  }
+
+  body {
+    min-height: 100dvh;
+    margin: 0;
+    background: var(--fh-bg-vignette);
+    background-color: var(--fh-bg);
+    background-attachment: fixed;
+    color: var(--fh-text);
+    overflow-x: hidden;
+  }
+
+  h1,
+  h2,
+  h3,
+  h4 {
+    color: var(--fh-text-heading);
+  }
+
+  ::selection {
+    background-color: var(--fh-selection-bg);
+    color: var(--fh-selection-ink);
+  }
+
+  button,
+  [role="button"] {
+    touch-action: manipulation;
+  }
+}
+
+/* Legacy scrollbar fallback for browsers without scrollbar-color */
+@supports not (scrollbar-color: auto) {
+  html,
+  .fh-scroll {
+    scrollbar-width: auto;
+  }
+
+  html::-webkit-scrollbar,
+  .fh-scroll::-webkit-scrollbar {
+    width: 10px;
+    height: 10px;
+  }
+
+  html::-webkit-scrollbar-track,
+  .fh-scroll::-webkit-scrollbar-track {
+    background: var(--fh-scrollbar-track);
+  }
+
+  html::-webkit-scrollbar-thumb,
+  .fh-scroll::-webkit-scrollbar-thumb {
+    background: var(--fh-scrollbar-thumb);
+    border-radius: 999px;
+  }
+}
+
+/* ==========================================================================
+   Typography & Utility Helpers
+   ========================================================================== */
+
+.fh-display {
+  font-family: var(--font-display);
+  letter-spacing: 0.04em;
+}
+
+.fh-tabular {
+  font-variant-numeric: tabular-nums lining-nums;
+}
+
+.fh-text-glow {
+  text-shadow: 0 0 24px var(--fh-accent-glow);
+}
+
+.fh-focus-ring:focus-visible {
+  outline: 2px solid var(--fh-accent);
+  outline-offset: 3px;
+}
+
+/* Safe-area inset helpers for notched phones & bottom navigation */
+.fh-safe-top {
+  padding-top: env(safe-area-inset-top, 0px);
+}
+
+.fh-safe-bottom {
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+}
+
+.fh-safe-x {
+  padding-left: env(safe-area-inset-left, 0px);
+  padding-right: env(safe-area-inset-right, 0px);
+}
+
+.fh-bottom-nav-pad {
+  padding-bottom: calc(5.25rem + env(safe-area-inset-bottom, 0px));
+}
+
+/* Subtle ambient background surface */
+.fh-ambient-bg {
+  background: var(--fh-bg-vignette);
+  background-color: var(--fh-bg);
+}
+
+/* ==========================================================================
+   Chamfered Stone & Ice Panels (.fh-panel & .fh-panel-sm)
+   ========================================================================== */
+
+.fh-panel,
+.fh-panel-sm {
+  --fh-chamfer: 14px;
+  position: relative;
+  background: var(--fh-surface-grad);
+  color: var(--fh-text);
+  clip-path: polygon(
+    var(--fh-chamfer) 0,
+    calc(100% - var(--fh-chamfer)) 0,
+    100% var(--fh-chamfer),
+    100% calc(100% - var(--fh-chamfer)),
+    calc(100% - var(--fh-chamfer)) 100%,
+    var(--fh-chamfer) 100%,
+    0 calc(100% - var(--fh-chamfer)),
+    0 var(--fh-chamfer)
+  );
+  border: 1px solid var(--fh-border);
+  box-shadow:
+    inset 0 1px 0 var(--fh-bevel-top),
+    inset 0 -1px 0 var(--fh-bevel-bottom);
+  filter: drop-shadow(0 12px 24px rgba(0, 0, 0, 0.28));
+}
+
+.fh-panel-sm {
+  --fh-chamfer: 8px;
+  filter: drop-shadow(0 6px 14px rgba(0, 0, 0, 0.2));
+}
+
+/* Subtle top-edge sheen + corner accent hairlines */
+.fh-panel::before,
+.fh-panel-sm::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background:
+    linear-gradient(
+      180deg,
+      var(--fh-bevel-top) 0%,
+      transparent 2px,
+      transparent 100%
+    ),
+    radial-gradient(
+      ellipse 80% 55% at 50% 0%,
+      rgba(255, 255, 255, 0.08),
+      transparent 70%
+    );
+}
+
+/* Inner chamfered border highlight for crisp carved corners */
+.fh-panel::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background:
+    linear-gradient(
+        135deg,
+        var(--fh-border-strong) 0,
+        var(--fh-border-strong) calc(var(--fh-chamfer) * 0.78),
+        transparent calc(var(--fh-chamfer) * 0.8)
+      )
+      top left / calc(var(--fh-chamfer) * 1.15) calc(var(--fh-chamfer) * 1.15)
+      no-repeat,
+    linear-gradient(
+        225deg,
+        var(--fh-border-strong) 0,
+        var(--fh-border-strong) calc(var(--fh-chamfer) * 0.78),
+        transparent calc(var(--fh-chamfer) * 0.8)
+      )
+      top right / calc(var(--fh-chamfer) * 1.15) calc(var(--fh-chamfer) * 1.15)
+      no-repeat,
+    linear-gradient(
+        45deg,
+        var(--fh-border) 0,
+        var(--fh-border) calc(var(--fh-chamfer) * 0.78),
+        transparent calc(var(--fh-chamfer) * 0.8)
+      )
+      bottom left / calc(var(--fh-chamfer) * 1.15) calc(var(--fh-chamfer) * 1.15)
+      no-repeat,
+    linear-gradient(
+        315deg,
+        var(--fh-border) 0,
+        var(--fh-border) calc(var(--fh-chamfer) * 0.78),
+        transparent calc(var(--fh-chamfer) * 0.8)
+      )
+      bottom right / calc(var(--fh-chamfer) * 1.15)
+      calc(var(--fh-chamfer) * 1.15) no-repeat;
+  opacity: 0.55;
+}
+
+.fh-panel-accent {
+  border-color: var(--fh-border-strong);
+  box-shadow:
+    inset 0 1px 0 var(--fh-accent-2),
+    inset 0 0 24px var(--fh-accent-soft),
+    inset 0 -1px 0 var(--fh-bevel-bottom);
+}
+
+/* ==========================================================================
+   Tactile Jumbo Range Slider (.fh-slider)
+   Follows modern-web-guidance: native <input type="range">, separate WebKit
+   and Firefox pseudo-element blocks, live --control-value progress fill.
+   ========================================================================== */
+
+.fh-slider {
+  --slider-track-size: 0.875rem;
+  --slider-thumb-size: 2.75rem;
+  --slider-track-radius: 999px;
+  --slider-thumb-radius: 50%;
+  --slider-track-color: color-mix(in srgb, var(--fh-text) 16%, var(--fh-bg));
+  --slider-fill-color: var(--fh-accent);
+  --slider-thumb-color: var(--fh-accent-2);
+  --slider-thumb-ring: var(--fh-text-heading);
+  --slider-direction: to right;
+
+  --attr-min: attr(min type(<number>), 1);
+  --attr-max: attr(max type(<number>), 99);
+  --control-value: attr(value type(<number>), 50);
+  --slider-progress: calc(
+    progress(var(--control-value), var(--attr-min), var(--attr-max)) * 100%
+  );
+
+  appearance: none;
+  -webkit-appearance: none;
+  inline-size: 100%;
+  block-size: 3.5rem;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  cursor: pointer;
+  touch-action: pan-y;
+}
+
+.fh-slider:dir(rtl) {
+  --slider-direction: to left;
+}
+
+@supports not (opacity: progress(1, 0, 100)) {
+  .fh-slider {
+    --slider-progress: calc(
+      (var(--control-value) - var(--attr-min)) /
+        max(1, (var(--attr-max) - var(--attr-min))) * 100%
+    );
+  }
+}
+
+/* WebKit/Blink track */
+.fh-slider::-webkit-slider-runnable-track {
+  block-size: var(--slider-track-size);
+  border: 1px solid var(--fh-border);
+  border-radius: var(--slider-track-radius);
+  background: linear-gradient(
+    var(--slider-direction),
+    var(--slider-fill-color) var(--slider-progress),
+    var(--slider-track-color) var(--slider-progress)
+  );
+  box-shadow: inset 0 2px 6px rgba(0, 0, 0, 0.45);
+}
+
+/* WebKit/Blink jumbo thumb */
+.fh-slider::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  inline-size: var(--slider-thumb-size);
+  block-size: var(--slider-thumb-size);
+  margin-block-start: calc(
+    (var(--slider-track-size) - var(--slider-thumb-size)) / 2
+  );
+  border: 3px solid var(--slider-thumb-ring);
+  border-radius: var(--slider-thumb-radius);
+  background: radial-gradient(
+    circle at 35% 30%,
+    #ffffff 0%,
+    var(--slider-thumb-color) 42%,
+    var(--slider-fill-color) 100%
+  );
+  box-shadow:
+    0 4px 14px rgba(0, 0, 0, 0.55),
+    0 0 18px var(--fh-accent-glow);
+  transition: transform 140ms ease, box-shadow 140ms ease;
+}
+
+.fh-slider:active::-webkit-slider-thumb {
+  transform: scale(1.1);
+  box-shadow:
+    0 6px 20px rgba(0, 0, 0, 0.6),
+    0 0 28px var(--fh-accent-glow);
+}
+
+/* Firefox track */
+.fh-slider::-moz-range-track {
+  block-size: var(--slider-track-size);
+  border: 1px solid var(--fh-border);
+  border-radius: var(--slider-track-radius);
+  background: var(--slider-track-color);
+  box-shadow: inset 0 2px 6px rgba(0, 0, 0, 0.45);
+}
+
+/* Firefox active fill */
+.fh-slider::-moz-range-progress {
+  block-size: var(--slider-track-size);
+  border-radius: var(--slider-track-radius);
+  background: var(--slider-fill-color);
+}
+
+/* Firefox jumbo thumb */
+.fh-slider::-moz-range-thumb {
+  inline-size: var(--slider-thumb-size);
+  block-size: var(--slider-thumb-size);
+  border: 3px solid var(--slider-thumb-ring);
+  border-radius: var(--slider-thumb-radius);
+  background: radial-gradient(
+    circle at 35% 30%,
+    #ffffff 0%,
+    var(--slider-thumb-color) 42%,
+    var(--slider-fill-color) 100%
+  );
+  box-shadow:
+    0 4px 14px rgba(0, 0, 0, 0.55),
+    0 0 18px var(--fh-accent-glow);
+  transition: transform 140ms ease, box-shadow 140ms ease;
+}
+
+.fh-slider:active::-moz-range-thumb {
+  transform: scale(1.1);
+  box-shadow:
+    0 6px 20px rgba(0, 0, 0, 0.6),
+    0 0 28px var(--fh-accent-glow);
+}
+
+.fh-slider:focus-visible {
+  outline: 2px solid var(--slider-fill-color);
+  outline-offset: 4px;
+  border-radius: 999px;
+}
+
+.fh-slider:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+/* ==========================================================================
+   3D Card Flip (.fh-flip-scene, .fh-flip-card, .fh-flip-face, .fh-flip-back)
+   ========================================================================== */
+
+.fh-flip-scene {
+  perspective: 1200px;
+}
+
+.fh-flip-card {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  transform-style: preserve-3d;
+  transition: transform 680ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.fh-flip-card.is-flipped {
+  transform: rotateY(180deg);
+}
+
+.fh-flip-face {
+  position: absolute;
+  inset: 0;
+  backface-visibility: hidden;
+  -webkit-backface-visibility: hidden;
+}
+
+.fh-flip-back {
+  transform: rotateY(180deg);
+}
+
+/* ==========================================================================
+   Animations: Rune Pulse, Ember/Frost Shimmer, Reveal Pop
+   ========================================================================== */
+
+@keyframes fh-rune-pulse {
+  0%,
+  100% {
+    box-shadow:
+      0 0 0 0 var(--fh-accent-glow),
+      0 0 14px var(--fh-accent-soft);
+    opacity: 0.92;
+  }
+  50% {
+    box-shadow:
+      0 0 0 6px rgba(0, 0, 0, 0),
+      0 0 28px var(--fh-accent-glow);
+    opacity: 1;
+  }
+}
+
+.fh-rune-pulse {
+  animation: fh-rune-pulse 2.6s ease-in-out infinite;
+}
+
+@keyframes fh-shimmer {
+  0% {
+    background-position: -200% 0;
+  }
+  100% {
+    background-position: 200% 0;
+  }
+}
+
+.fh-shimmer {
+  background-image: linear-gradient(
+    110deg,
+    transparent 20%,
+    var(--fh-shimmer-color) 48%,
+    transparent 76%
+  );
+  background-size: 220% 100%;
+  animation: fh-shimmer 4.8s linear infinite;
+}
+
+@keyframes fh-toast-in {
+  from {
+    opacity: 0;
+    transform: translateY(-16px) scale(0.96);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.fh-toast-in {
+  animation: fh-toast-in 320ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@keyframes fh-pop-in {
+  from {
+    opacity: 0;
+    transform: scale(0.86);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+.fh-pop-in {
+  animation: fh-pop-in 360ms cubic-bezier(0.34, 1.56, 0.64, 1) both;
+}
+
+/* ==========================================================================
+   Reduced Motion Support
+   ========================================================================== */
+
+@media (prefers-reduced-motion: reduce) {
+  .fh-rune-pulse,
+  .fh-shimmer,
+  .fh-toast-in,
+  .fh-pop-in {
+    animation: none;
+  }
+
+  .fh-flip-card {
+    transition: none;
+  }
+
+  .fh-slider::-webkit-slider-thumb,
+  .fh-slider::-moz-range-thumb {
+    transition: none;
+  }
+}

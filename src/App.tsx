@@ -1,0 +1,885 @@
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import type { User } from 'firebase/auth';
+import {
+  AlertTriangle,
+  ArrowLeft,
+  Cloud,
+  LogIn,
+  Plus,
+  RefreshCw,
+  Wifi,
+  X,
+} from 'lucide-react';
+import type {
+  InitiativeEntry,
+  Player,
+  RoomState,
+  TVThemeId,
+  ToastEvent,
+} from './types/room';
+import { evaluateNewBadges } from './lib/badges';
+import { uid } from './lib/constants';
+import {
+  isFirebaseConfigured,
+  isPopupFallbackError,
+  signInWithGoogle,
+  signOutUser,
+  subscribeAuth,
+  type FirestoreErrorInfo,
+} from './lib/firebase';
+import {
+  createOrOpenRoom,
+  deleteLocalRoom,
+  exportRoomJson,
+  generateRoomCode,
+  getRecentRooms,
+  importRoomJson,
+  joinRoom,
+  mutateRoom,
+  normalizeRoomCode,
+  saveRecentRoom,
+  subscribeRoom,
+  type RecentRoom,
+  type RoomSyncMode,
+} from './lib/roomStore';
+import { AtmosphereCanvas } from './components/AtmosphereCanvas';
+import { FrosthavenCrest } from './components/Icons';
+import { Lobby } from './components/Lobby';
+import { PhoneView } from './components/phone/PhoneView';
+import { QrModal } from './components/QrModal';
+import { RosterEditor } from './components/RosterEditor';
+import { TvView } from './components/tv/TvView';
+
+type AppRole = 'tv' | 'phone';
+
+interface ParsedRoute {
+  roomCode: string | null;
+  explicitRole: AppRole | null;
+}
+
+const PREFER_LOCAL_KEY = 'frosthaven:prefer-local';
+const LOBBY_THEME_KEY = 'frosthaven:lobby-theme';
+const ROLE_KEY_PREFIX = 'frosthaven:role:';
+const ACTIVE_PLAYER_PREFIX = 'frosthaven:active-player:';
+const VALID_THEMES: readonly TVThemeId[] = ['glacial', 'hearth', 'cartography', 'nightfall'];
+
+function parseHashRoute(hash: string): ParsedRoute {
+  const cleaned = hash.replace(/^#/, '') || '/';
+  const [pathPart, queryPart = ''] = cleaned.split('?');
+  const match = pathPart.match(/^\/?room\/([^/]+)/i);
+  if (!match) {
+    return { roomCode: null, explicitRole: null };
+  }
+  const normalized = normalizeRoomCode(decodeURIComponent(match[1]));
+  if (!/^[A-Z0-9-]{4,12}$/.test(normalized)) {
+    return { roomCode: null, explicitRole: null };
+  }
+  const params = new URLSearchParams(queryPart);
+  const roleParam = params.get('role')?.toLowerCase();
+  const explicitRole: AppRole | null =
+    roleParam === 'phone' || roleParam === 'tv' ? roleParam : null;
+  return { roomCode: normalized, explicitRole };
+}
+
+function buildRoomHash(roomCode: string, role?: AppRole): string {
+  return role ? `#/room/${roomCode}?role=${role}` : `#/room/${roomCode}`;
+}
+
+function readStorage(key: string): string | null {
+  try {
+    return typeof window !== 'undefined' ? window.localStorage.getItem(key) : null;
+  } catch {
+    return null;
+  }
+}
+
+function writeStorage(key: string, value: string): void {
+  try {
+    if (typeof window !== 'undefined') {
+      window.localStorage.setItem(key, value);
+    }
+  } catch {
+    // Ignore storage quota/privacy mode failures.
+  }
+}
+
+function resolveInitialRole(roomCode: string, explicitRole: AppRole | null): AppRole {
+  if (explicitRole) return explicitRole;
+  const saved = readStorage(`${ROLE_KEY_PREFIX}${roomCode}`);
+  if (saved === 'phone' || saved === 'tv') return saved;
+  if (typeof window !== 'undefined' && window.innerWidth < 768) {
+    return 'phone';
+  }
+  return 'tv';
+}
+
+function getOrCreateLocalUid(): string {
+  const key = 'frosthaven:local-uid';
+  const existing = readStorage(key);
+  if (existing) return existing;
+  const generated = uid('local');
+  writeStorage(key, generated);
+  return generated;
+}
+
+function parseErrorDisplay(err: unknown): { message: string; details?: string } {
+  const raw = err instanceof Error ? err.message : String(err);
+  if (raw.startsWith('{') && raw.includes('"operationType"')) {
+    try {
+      const info = JSON.parse(raw) as FirestoreErrorInfo;
+      const summary = `Cloud sync denied (${info.operationType}${info.path ? ` on ${info.path}` : ''}): ${info.error}`;
+      return {
+        message: summary,
+        details: JSON.stringify(info, null, 2),
+      };
+    } catch {
+      return { message: raw };
+    }
+  }
+  return { message: raw };
+}
+
+export function App(): React.ReactElement {
+  const [route, setRoute] = useState<ParsedRoute>(() =>
+    parseHashRoute(typeof window !== 'undefined' ? window.location.hash : ''),
+  );
+  const [user, setUser] = useState<User | null>(null);
+  const [authReady, setAuthReady] = useState<boolean>(!isFirebaseConfigured);
+  const [preferLocal, setPreferLocal] = useState<boolean>(
+    () => readStorage(PREFER_LOCAL_KEY) === 'true',
+  );
+  const [lobbyTheme, setLobbyTheme] = useState<TVThemeId>(() => {
+    const saved = readStorage(LOBBY_THEME_KEY) as TVThemeId | null;
+    return saved && VALID_THEMES.includes(saved) ? saved : 'glacial';
+  });
+
+  const [role, setRole] = useState<AppRole>(() =>
+    route.roomCode ? resolveInitialRole(route.roomCode, route.explicitRole) : 'tv',
+  );
+  const [room, setRoom] = useState<RoomState | null>(null);
+  const [syncMode, setSyncMode] = useState<RoomSyncMode>(() =>
+    isFirebaseConfigured && !preferLocal ? 'cloud' : 'local',
+  );
+  const [roomLoading, setRoomLoading] = useState<boolean>(false);
+  const [roomNotFound, setRoomNotFound] = useState<boolean>(false);
+
+  const [activePlayerId, setActivePlayerIdState] = useState<string>('');
+  const [qrOpen, setQrOpen] = useState<boolean>(false);
+  const [rosterOpen, setRosterOpen] = useState<boolean>(false);
+  const [busyAction, setBusyAction] = useState<string | null>(null);
+  const [errorState, setErrorState] = useState<{ message: string; details?: string } | null>(null);
+  const [recentRooms, setRecentRooms] = useState<RecentRoom[]>(() => getRecentRooms());
+
+  const localUidRef = useRef<string>(getOrCreateLocalUid());
+  const joinAttemptedRef = useRef<Set<string>>(new Set());
+
+  const effectivePreferLocal = !isFirebaseConfigured || preferLocal;
+  const needsCloudSignIn =
+    Boolean(route.roomCode) && isFirebaseConfigured && !preferLocal && authReady && !user;
+  const currentUid = !effectivePreferLocal && user ? user.uid : localUidRef.current;
+
+  const refreshRecentRooms = useCallback(() => {
+    setRecentRooms(getRecentRooms());
+  }, []);
+
+  // Auth subscription
+  useEffect(() => {
+    const unsubscribe = subscribeAuth((nextUser) => {
+      setUser(nextUser);
+      setAuthReady(true);
+    });
+    return unsubscribe;
+  }, []);
+
+  // Hash route listener
+  useEffect(() => {
+    const handleHashChange = () => {
+      const next = parseHashRoute(window.location.hash);
+      setRoute(next);
+      setErrorState(null);
+      setRoomNotFound(false);
+      if (next.roomCode) {
+        const resolved = resolveInitialRole(next.roomCode, next.explicitRole);
+        setRole(resolved);
+        writeStorage(`${ROLE_KEY_PREFIX}${next.roomCode}`, resolved);
+      } else {
+        setQrOpen(false);
+        setRosterOpen(false);
+        refreshRecentRooms();
+      }
+    };
+    window.addEventListener('hashchange', handleHashChange);
+    return () => window.removeEventListener('hashchange', handleHashChange);
+  }, [refreshRecentRooms]);
+
+  // Keep document theme and surface synchronized across all 4 themes & phone dark lock
+  useEffect(() => {
+    const activeTheme = room?.theme ?? lobbyTheme;
+    document.documentElement.dataset.theme = activeTheme;
+    document.documentElement.dataset.surface = route.roomCode && room && role === 'phone' ? 'phone' : 'tv';
+  }, [room?.theme, lobbyTheme, route.roomCode, room, role]);
+
+  // Sync lobby theme preference
+  const handleSelectLobbyTheme = useCallback((nextTheme: TVThemeId) => {
+    setLobbyTheme(nextTheme);
+    writeStorage(LOBBY_THEME_KEY, nextTheme);
+  }, []);
+
+  // Toggle Local Live-Sync preference even when Firebase is configured
+  const handleTogglePreferLocal = useCallback((nextPreferLocal: boolean) => {
+    setPreferLocal(nextPreferLocal);
+    writeStorage(PREFER_LOCAL_KEY, String(nextPreferLocal));
+    setErrorState(null);
+    setRoomNotFound(false);
+    joinAttemptedRef.current.clear();
+  }, []);
+
+  // Subscribe to active room when inside `#/room/<CODE>`
+  useEffect(() => {
+    const code = route.roomCode;
+    if (!code) {
+      setRoom(null);
+      setRoomLoading(false);
+      setRoomNotFound(false);
+      return;
+    }
+
+    if (isFirebaseConfigured && !preferLocal) {
+      if (!authReady) {
+        setRoomLoading(true);
+        return;
+      }
+      if (!user) {
+        setRoom(null);
+        setRoomLoading(false);
+        return;
+      }
+    }
+
+    let active = true;
+    setRoomLoading(true);
+    setRoomNotFound(false);
+
+    const unsubscribe = subscribeRoom(
+      code,
+      (snapshot, mode) => {
+        if (!active) return;
+        setSyncMode(mode);
+        setRoomLoading(false);
+
+        if (!snapshot) {
+          setRoom(null);
+          setRoomNotFound(true);
+          return;
+        }
+
+        setRoomNotFound(false);
+        setRoom(snapshot);
+        saveRecentRoom(snapshot.roomCode, snapshot.scenarioTitle, mode);
+        refreshRecentRooms();
+
+        // Auto-join cloud rooms when opening a shared QR link as a signed-in non-member.
+        if (mode === 'cloud' && user && !snapshot.memberUids.includes(user.uid)) {
+          const attemptKey = `${code}:${user.uid}`;
+          if (!joinAttemptedRef.current.has(attemptKey)) {
+            joinAttemptedRef.current.add(attemptKey);
+            joinRoom(code, user.uid, false).catch((err) => {
+              if (!active) return;
+              joinAttemptedRef.current.delete(attemptKey);
+              setErrorState(parseErrorDisplay(err));
+            });
+          }
+        }
+      },
+      (err) => {
+        if (!active) return;
+        setRoomLoading(false);
+        setErrorState(parseErrorDisplay(err));
+      },
+      effectivePreferLocal,
+    );
+
+    return () => {
+      active = false;
+      unsubscribe();
+    };
+  }, [route.roomCode, effectivePreferLocal, preferLocal, authReady, user, refreshRecentRooms]);
+
+  // Persist & validate activePlayerId per room
+  useEffect(() => {
+    if (!room || room.players.length === 0) {
+      setActivePlayerIdState('');
+      return;
+    }
+    const saved = readStorage(`${ACTIVE_PLAYER_PREFIX}${room.roomCode}`);
+    const exists = saved && room.players.some((p) => p.id === saved);
+    if (exists) {
+      setActivePlayerIdState(saved);
+    } else if (!room.players.some((p) => p.id === activePlayerId)) {
+      const fallback = room.players[0].id;
+      setActivePlayerIdState(fallback);
+      writeStorage(`${ACTIVE_PLAYER_PREFIX}${room.roomCode}`, fallback);
+    }
+  }, [room, activePlayerId]);
+
+  const handleSelectPlayer = useCallback(
+    (playerId: string) => {
+      setActivePlayerIdState(playerId);
+      if (room?.roomCode) {
+        writeStorage(`${ACTIVE_PLAYER_PREFIX}${room.roomCode}`, playerId);
+      }
+    },
+    [room?.roomCode],
+  );
+
+  // Navigation helpers
+  const navigateToRoom = useCallback((roomCode: string, nextRole: AppRole) => {
+    writeStorage(`${ROLE_KEY_PREFIX}${roomCode}`, nextRole);
+    setRole(nextRole);
+    window.location.hash = buildRoomHash(roomCode, nextRole);
+  }, []);
+
+  const handleLeaveRoom = useCallback(() => {
+    setQrOpen(false);
+    setRosterOpen(false);
+    setErrorState(null);
+    window.location.hash = '#/';
+    refreshRecentRooms();
+  }, [refreshRecentRooms]);
+
+  const handleSwitchRole = useCallback(
+    (nextRole: AppRole) => {
+      if (!route.roomCode) return;
+      navigateToRoom(route.roomCode, nextRole);
+    },
+    [route.roomCode, navigateToRoom],
+  );
+
+  // Auth actions
+  const handleSignInGoogle = useCallback(async () => {
+    setBusyAction('signin');
+    setErrorState(null);
+    try {
+      await signInWithGoogle();
+    } catch (err) {
+      if (isPopupFallbackError(err)) {
+        setErrorState({
+          message:
+            'Google Sign-In popup was blocked or closed. Allow popups for this site or switch to Local Live-Sync.',
+        });
+      } else {
+        setErrorState(parseErrorDisplay(err));
+      }
+    } finally {
+      setBusyAction(null);
+    }
+  }, []);
+
+  const handleSignOut = useCallback(async () => {
+    setBusyAction('signout');
+    setErrorState(null);
+    try {
+      await signOutUser();
+    } catch (err) {
+      setErrorState(parseErrorDisplay(err));
+    } finally {
+      setBusyAction(null);
+    }
+  }, []);
+
+  // Room creation / join / import actions
+  const handleCreateRoom = useCallback(
+    async (targetRole: AppRole, explicitCode?: string) => {
+      setBusyAction(targetRole === 'tv' ? 'create-tv' : 'create-phone');
+      setErrorState(null);
+      try {
+        const useLocal = effectivePreferLocal || !user;
+        if (useLocal && isFirebaseConfigured && !preferLocal) {
+          setPreferLocal(true);
+          writeStorage(PREFER_LOCAL_KEY, 'true');
+        }
+        const code = explicitCode ? normalizeRoomCode(explicitCode) : generateRoomCode();
+        const result = await createOrOpenRoom(code, currentUid, useLocal);
+
+        // Apply selected lobby theme to newly forged rooms
+        if (result.created && lobbyTheme !== result.room.theme) {
+          await mutateRoom(
+            result.room.roomCode,
+            (prev) => ({ ...prev, theme: lobbyTheme }),
+            useLocal,
+          );
+        }
+
+        setSyncMode(result.mode);
+        setRoomNotFound(false);
+        refreshRecentRooms();
+        navigateToRoom(result.room.roomCode, targetRole);
+      } catch (err) {
+        setErrorState(parseErrorDisplay(err));
+      } finally {
+        setBusyAction(null);
+      }
+    },
+    [effectivePreferLocal, preferLocal, user, currentUid, lobbyTheme, navigateToRoom, refreshRecentRooms],
+  );
+
+  const handleJoinRoom = useCallback(
+    async (roomCode: string, targetRole: AppRole) => {
+      setBusyAction('join');
+      setErrorState(null);
+      try {
+        const code = normalizeRoomCode(roomCode);
+        if (isFirebaseConfigured && !preferLocal && !user) {
+          // Route directly so the dedicated Cloud Sign-In gate card takes over seamlessly.
+          navigateToRoom(code, targetRole);
+          return;
+        }
+        const useLocal = effectivePreferLocal || !user;
+        const joined = await joinRoom(code, currentUid, useLocal);
+        if (!joined.room) {
+          setErrorState({
+            message: `Room ${code} was not found in ${useLocal ? 'Local Live-Sync' : 'Cloud Sync'}. Check the code or create it as a new War Room.`,
+          });
+          return;
+        }
+        setSyncMode(joined.mode);
+        refreshRecentRooms();
+        navigateToRoom(code, targetRole);
+      } catch (err) {
+        setErrorState(parseErrorDisplay(err));
+      } finally {
+        setBusyAction(null);
+      }
+    },
+    [effectivePreferLocal, preferLocal, user, currentUid, navigateToRoom, refreshRecentRooms],
+  );
+
+  const handleImportJson = useCallback(
+    async (jsonText: string, targetRole: AppRole) => {
+      setBusyAction('import');
+      setErrorState(null);
+      try {
+        const imported = importRoomJson(jsonText);
+        const useLocal = effectivePreferLocal || !user;
+        if (useLocal && isFirebaseConfigured && !preferLocal) {
+          setPreferLocal(true);
+          writeStorage(PREFER_LOCAL_KEY, 'true');
+        }
+        const created = await createOrOpenRoom(imported.roomCode, currentUid, useLocal);
+        await mutateRoom(
+          created.room.roomCode,
+          (prev) => ({
+            ...imported,
+            roomCode: prev.roomCode,
+            hostUid: prev.hostUid,
+            memberUids: prev.memberUids,
+          }),
+          useLocal,
+        );
+        setSyncMode(created.mode);
+        refreshRecentRooms();
+        navigateToRoom(created.room.roomCode, targetRole);
+      } catch (err) {
+        setErrorState(parseErrorDisplay(err));
+      } finally {
+        setBusyAction(null);
+      }
+    },
+    [effectivePreferLocal, preferLocal, user, currentUid, navigateToRoom, refreshRecentRooms],
+  );
+
+  const handleDeleteLocalRoom = useCallback(
+    (roomCode: string) => {
+      deleteLocalRoom(roomCode);
+      refreshRecentRooms();
+    },
+    [refreshRecentRooms],
+  );
+
+  // Central handleMutate pipeline with automatic badge evaluation & toast fan-out
+  const handleMutate = useCallback(
+    (mutator: (prev: RoomState) => RoomState) => {
+      const code = route.roomCode;
+      if (!code) return;
+
+      const useLocal = syncMode === 'local';
+
+      const enrichedMutator = (prev: RoomState): RoomState => {
+        const proposed = mutator(prev);
+        const unlocks = evaluateNewBadges(proposed);
+        if (unlocks.length === 0) {
+          return proposed;
+        }
+
+        const now = Date.now();
+        const badgesByPlayer = new Map<string, string[]>();
+        const newToasts: ToastEvent[] = [];
+
+        for (const { playerId, badge } of unlocks) {
+          const list = badgesByPlayer.get(playerId) ?? [];
+          list.push(badge.id);
+          badgesByPlayer.set(playerId, list);
+
+          const hero = proposed.players.find((p) => p.id === playerId);
+          newToasts.push({
+            id: uid('toast-badge'),
+            kind: 'badge',
+            title: `${hero?.name ?? 'Hero'} unlocked ${badge.name}!`,
+            subtitle: badge.description,
+            color: badge.color,
+            at: now,
+          });
+        }
+
+        const nextPlayers = proposed.players.map((p) => {
+          const earned = badgesByPlayer.get(p.id);
+          if (!earned) return p;
+          return {
+            ...p,
+            badges: Array.from(new Set([...p.badges, ...earned])),
+          };
+        });
+
+        const existingToasts = Array.isArray(proposed.activeToasts) ? proposed.activeToasts : [];
+        return {
+          ...proposed,
+          players: nextPlayers,
+          activeToasts: [...existingToasts, ...newToasts].slice(-6),
+        };
+      };
+
+      mutateRoom(code, enrichedMutator, useLocal).catch((err) => {
+        setErrorState(parseErrorDisplay(err));
+      });
+    },
+    [route.roomCode, syncMode],
+  );
+
+  // Fallback guard: if a room stays in `initiative_countdown` past `countdownEndAt + 1500ms`
+  // (e.g. no TV tab mounted in ShowdownStage), advance safely to `initiative_reveal`.
+  useEffect(() => {
+    if (!room || room.showdown.kind !== 'initiative_countdown') return;
+    const { startedAt, countdownEndAt } = room.showdown;
+    const targetEnd = typeof countdownEndAt === 'number' ? countdownEndAt : startedAt + 3200;
+    const delayMs = Math.max(0, targetEnd + 1500 - Date.now());
+
+    const timer = window.setTimeout(() => {
+      handleMutate((prev) => {
+        if (
+          prev.showdown.kind !== 'initiative_countdown' ||
+          prev.showdown.startedAt !== startedAt
+        ) {
+          return prev;
+        }
+        return {
+          ...prev,
+          initiativePhase: 'revealed',
+          showdown: {
+            kind: 'initiative_reveal',
+            startedAt: Date.now(),
+          },
+        };
+      });
+    }, delayMs);
+
+    return () => window.clearTimeout(timer);
+  }, [room?.roomCode, room?.showdown.kind, room?.showdown.startedAt, room?.showdown.countdownEndAt, handleMutate]);
+
+  const handleSaveRoster = useCallback(
+    (nextPlayers: Player[]) => {
+      handleMutate((prev) => {
+        const nextById = new Map(nextPlayers.map((p) => [p.id, p]));
+        const existingPlayerInit = new Map<string, InitiativeEntry>();
+        const enemyInits: InitiativeEntry[] = [];
+
+        for (const entry of prev.initiatives) {
+          if (entry.kind === 'enemy') {
+            enemyInits.push(entry);
+          } else {
+            existingPlayerInit.set(entry.ownerId, entry);
+          }
+        }
+
+        const nextPlayerInits: InitiativeEntry[] = nextPlayers.map((player) => {
+          const existing = existingPlayerInit.get(player.id);
+          if (existing) {
+            return {
+              ...existing,
+              label: player.name,
+              color: player.color,
+            };
+          }
+          return {
+            ownerId: player.id,
+            kind: 'player',
+            label: player.name,
+            color: player.color,
+            value: null,
+            locked: false,
+          };
+        });
+
+        const nextVotes = Object.fromEntries(
+          Object.entries(prev.votes).filter(([, ballot]) => nextById.has(ballot.voterId)),
+        );
+
+        return {
+          ...prev,
+          players: nextPlayers,
+          initiatives: [...nextPlayerInits, ...enemyInits],
+          votes: nextVotes,
+        };
+      });
+    },
+    [handleMutate],
+  );
+
+  const handleExportJson = useCallback(() => {
+    if (!room) return;
+    const json = exportRoomJson(room);
+    const blob = new Blob([json], { type: 'application/json;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `frosthaven-${room.roomCode.toLowerCase()}-r${room.round}.json`;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }, [room]);
+
+  const effectiveActivePlayerId = useMemo(() => {
+    if (!room || room.players.length === 0) return '';
+    if (activePlayerId && room.players.some((p) => p.id === activePlayerId)) {
+      return activePlayerId;
+    }
+    return room.players[0].id;
+  }, [room, activePlayerId]);
+
+  const errorBanner = errorState ? (
+    <div
+      role="alert"
+      className="fixed left-1/2 top-3 z-50 w-[min(94vw,38rem)] -translate-x-1/2"
+    >
+      <div className="fh-panel-sm border-[var(--fh-danger)]/60 bg-[var(--fh-surface)]/95 p-3 shadow-2xl backdrop-blur-md">
+        <div className="relative z-10 flex items-start justify-between gap-3">
+          <div className="flex min-w-0 items-start gap-2.5">
+            <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-[var(--fh-danger)]" />
+            <div className="min-w-0">
+              <p className="break-words text-xs font-medium text-[var(--fh-text-heading)]">
+                {errorState.message}
+              </p>
+              {errorState.details && (
+                <pre className="fh-scroll mt-1.5 max-h-24 overflow-auto rounded bg-black/35 p-2 text-[10px] leading-snug text-[var(--fh-text-muted)]">
+                  {errorState.details}
+                </pre>
+              )}
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={() => setErrorState(null)}
+            aria-label="Dismiss error"
+            className="fh-focus-ring shrink-0 cursor-pointer rounded p-1 text-[var(--fh-text-muted)] hover:text-[var(--fh-text-heading)]"
+          >
+            <X className="h-4 w-4" />
+          </button>
+        </div>
+      </div>
+    </div>
+  ) : null;
+
+  // 1. Lobby route
+  if (!route.roomCode) {
+    return (
+      <Lobby
+        lobbyTheme={lobbyTheme}
+        onSelectTheme={handleSelectLobbyTheme}
+        user={user}
+        authReady={authReady}
+        preferLocal={preferLocal}
+        onTogglePreferLocal={handleTogglePreferLocal}
+        onSignInGoogle={handleSignInGoogle}
+        onSignOut={handleSignOut}
+        recentRooms={recentRooms}
+        busyAction={busyAction}
+        errorMessage={errorState?.message ?? null}
+        onDismissError={() => setErrorState(null)}
+        onCreateRoom={(targetRole) => handleCreateRoom(targetRole)}
+        onJoinRoom={handleJoinRoom}
+        onImportJson={handleImportJson}
+        onDeleteLocalRoom={handleDeleteLocalRoom}
+      />
+    );
+  }
+
+  // 2. Cloud sign-in gate when opening a room link while signed out
+  if (needsCloudSignIn) {
+    return (
+      <div className="fh-ambient-bg relative flex min-h-dvh items-center justify-center p-4">
+        <AtmosphereCanvas season="winter" theme={lobbyTheme} intensity={0.8} />
+        {errorBanner}
+        <main className="fh-panel fh-panel-accent relative z-10 w-full max-w-md p-6 text-center sm:p-8">
+          <div className="relative z-10 flex flex-col items-center">
+            <FrosthavenCrest className="h-16 w-16 drop-shadow-[0_0_20px_var(--fh-accent-glow)]" />
+            <span className="fh-tabular mt-4 inline-flex items-center gap-1.5 rounded-full border border-[var(--fh-border-strong)] bg-[var(--fh-accent-soft)] px-3 py-1 text-xs font-bold tracking-[0.2em] text-[var(--fh-accent-2)]">
+              <Cloud className="h-3.5 w-3.5" />
+              {route.roomCode}
+            </span>
+            <h1 className="fh-display mt-3 text-xl font-bold uppercase tracking-[0.08em] text-[var(--fh-text-heading)] sm:text-2xl">
+              Sign in with Google to join room {route.roomCode}
+            </h1>
+            <p className="mt-2 text-xs leading-relaxed text-[var(--fh-text-muted)] sm:text-sm">
+              Cloud Sync connects your device to the table&apos;s live War Room across phones and TVs.
+            </p>
+
+            <button
+              type="button"
+              onClick={handleSignInGoogle}
+              disabled={busyAction !== null}
+              className="fh-focus-ring mt-6 flex w-full cursor-pointer items-center justify-center gap-2 rounded-lg bg-[var(--fh-accent)] px-5 py-3.5 text-sm font-bold uppercase tracking-[0.1em] text-[var(--fh-accent-ink)] shadow-[0_0_20px_var(--fh-accent-glow)] transition hover:brightness-110 disabled:opacity-60"
+            >
+              <LogIn className="h-4 w-4" />
+              {busyAction === 'signin' ? 'Signing in…' : 'Sign in with Google'}
+            </button>
+
+            <button
+              type="button"
+              onClick={() => handleTogglePreferLocal(true)}
+              className="fh-focus-ring mt-3 flex w-full cursor-pointer items-center justify-center gap-2 rounded-lg border border-[var(--fh-border)] bg-[var(--fh-surface-2)]/75 px-4 py-2.5 text-xs font-semibold text-[var(--fh-text-heading)] transition hover:border-[var(--fh-border-strong)]"
+            >
+              <Wifi className="h-3.5 w-3.5 text-[var(--fh-success)]" />
+              Test in Local Live-Sync Instead
+            </button>
+
+            <button
+              type="button"
+              onClick={handleLeaveRoom}
+              className="fh-focus-ring mt-4 inline-flex cursor-pointer items-center gap-1.5 text-xs font-medium text-[var(--fh-text-muted)] hover:text-[var(--fh-text-heading)]"
+            >
+              <ArrowLeft className="h-3.5 w-3.5" />
+              Back to Lobby
+            </button>
+          </div>
+        </main>
+      </div>
+    );
+  }
+
+  // 3. Loading state
+  if (roomLoading && !room) {
+    return (
+      <div className="fh-ambient-bg relative flex min-h-dvh items-center justify-center p-4">
+        <AtmosphereCanvas season="winter" theme={lobbyTheme} intensity={0.75} />
+        <div className="fh-panel relative z-10 flex flex-col items-center gap-3 px-8 py-7 text-center">
+          <RefreshCw className="relative z-10 h-7 w-7 animate-spin text-[var(--fh-accent)]" />
+          <p className="fh-display relative z-10 text-sm font-bold uppercase tracking-[0.2em] text-[var(--fh-text-heading)]">
+            Opening {route.roomCode}
+          </p>
+        </div>
+      </div>
+    );
+  }
+
+  // 4. Room not found state (offer instant creation)
+  if (roomNotFound || !room) {
+    return (
+      <div className="fh-ambient-bg relative flex min-h-dvh items-center justify-center p-4">
+        <AtmosphereCanvas season="winter" theme={lobbyTheme} intensity={0.75} />
+        {errorBanner}
+        <main className="fh-panel relative z-10 w-full max-w-md p-6 text-center sm:p-8">
+          <div className="relative z-10 flex flex-col items-center">
+            <FrosthavenCrest className="h-14 w-14 opacity-85" />
+            <h1 className="fh-display mt-3 text-xl font-bold uppercase tracking-[0.08em] text-[var(--fh-text-heading)]">
+              Room {route.roomCode} Not Found
+            </h1>
+            <p className="mt-2 text-xs leading-relaxed text-[var(--fh-text-muted)] sm:text-sm">
+              No active War Room matches <strong className="fh-tabular">{route.roomCode}</strong> in{' '}
+              {effectivePreferLocal ? 'Local Live-Sync' : 'Cloud Sync'} yet.
+            </p>
+            <button
+              type="button"
+              disabled={busyAction !== null}
+              onClick={() => handleCreateRoom(role, route.roomCode ?? undefined)}
+              className="fh-focus-ring mt-5 flex w-full cursor-pointer items-center justify-center gap-2 rounded-lg bg-[var(--fh-accent)] px-5 py-3 text-sm font-bold uppercase tracking-[0.1em] text-[var(--fh-accent-ink)] shadow-[0_0_20px_var(--fh-accent-glow)] transition hover:brightness-110 disabled:opacity-60"
+            >
+              <Plus className="h-4 w-4" />
+              {busyAction ? 'Creating…' : `Create Room ${route.roomCode}`}
+            </button>
+            {isFirebaseConfigured && !preferLocal && (
+              <button
+                type="button"
+                onClick={() => handleTogglePreferLocal(true)}
+                className="fh-focus-ring mt-2.5 flex w-full cursor-pointer items-center justify-center gap-2 rounded-lg border border-[var(--fh-border)] bg-[var(--fh-surface-2)]/75 px-4 py-2.5 text-xs font-semibold text-[var(--fh-text-heading)] hover:border-[var(--fh-border-strong)]"
+              >
+                <Wifi className="h-3.5 w-3.5 text-[var(--fh-success)]" />
+                Check Local Live-Sync
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={handleLeaveRoom}
+              className="fh-focus-ring mt-4 inline-flex cursor-pointer items-center gap-1.5 text-xs font-medium text-[var(--fh-text-muted)] hover:text-[var(--fh-text-heading)]"
+            >
+              <ArrowLeft className="h-3.5 w-3.5" />
+              Back to Lobby
+            </button>
+          </div>
+        </main>
+      </div>
+    );
+  }
+
+  // 5. Active War Room (TV Host or Phone Controller)
+  return (
+    <>
+      {errorBanner}
+
+      {role === 'phone' ? (
+        <PhoneView
+          room={room}
+          syncMode={syncMode}
+          currentUid={currentUid}
+          activePlayerId={effectiveActivePlayerId}
+          onSelectPlayer={handleSelectPlayer}
+          onMutate={handleMutate}
+          onOpenQr={() => setQrOpen(true)}
+          onOpenRoster={() => setRosterOpen(true)}
+          onSwitchRole={() => handleSwitchRole('tv')}
+          onLeaveRoom={handleLeaveRoom}
+        />
+      ) : (
+        <TvView
+          room={room}
+          syncMode={syncMode}
+          currentUid={currentUid}
+          onMutate={handleMutate}
+          onOpenQr={() => setQrOpen(true)}
+          onOpenRoster={() => setRosterOpen(true)}
+          onSwitchRole={() => handleSwitchRole('phone')}
+          onLeaveRoom={handleLeaveRoom}
+          onExportJson={handleExportJson}
+        />
+      )}
+
+      <QrModal
+        open={qrOpen}
+        onClose={() => setQrOpen(false)}
+        roomCode={room.roomCode}
+        modeLabel={syncMode === 'cloud' ? 'Cloud Sync (Firebase)' : 'Local Live-Sync'}
+        scenarioTitle={`#${room.scenarioNumber} ${room.scenarioTitle}`}
+        onOpenPhoneHere={() => {
+          setQrOpen(false);
+          handleSwitchRole('phone');
+        }}
+      />
+
+      <RosterEditor
+        open={rosterOpen}
+        onClose={() => setRosterOpen(false)}
+        players={room.players}
+        onSave={handleSaveRoster}
+      />
+    </>
+  );
+}
