@@ -53,6 +53,7 @@ export function PhoneView({
   activePlayerId,
   onSelectPlayer,
   onMutate,
+  currentUid,
   onOpenQr,
   onOpenRoster,
   onSwitchRole,
@@ -66,6 +67,14 @@ export function PhoneView({
   const [undoItem, setUndoItem] = useState<UndoItem | null>(null);
   const [sfxCooldowns, setSfxCooldowns] = useState<Partial<Record<SfxId, number>>>({});
   const [, setClockTick] = useState(0);
+
+  useEffect(() => {
+    const key = `frosthaven:claim-prompted:${room.roomCode}`;
+    if (room.players.some((p) => p.uid === currentUid) || room.players.length === 0) return;
+    if (localStorage.getItem(key)) return;
+    localStorage.setItem(key, '1');
+    setSwitcherOpen(true);
+  }, [room.roomCode, room.players, currentUid]);
 
   const switcherRef = useRef<HTMLDialogElement>(null);
   const switcherTitleId = useId();
@@ -519,7 +528,14 @@ export function PhoneView({
                   type="button"
                   onClick={() => {
                     haptic(14);
+                    if (p.uid && p.uid !== currentUid && !window.confirm(`${p.name} is claimed by another phone. Take over?`)) return;
                     onSelectPlayer(p.id);
+                    onMutate((prev) => ({
+                      ...prev,
+                      players: prev.players.map((x) =>
+                        x.id === p.id ? { ...x, uid: currentUid } : x.uid === currentUid ? { ...x, uid: undefined } : x,
+                      ),
+                    }));
                     setSwitcherOpen(false);
                   }}
                   className="flex min-h-[68px] flex-col items-start justify-center gap-1 rounded-2xl border p-3 text-left transition-transform active:scale-95"
@@ -537,6 +553,9 @@ export function PhoneView({
                   </div>
                   <span className="truncate text-[11px] text-[var(--fh-text-muted)]">
                     {p.classTitle}
+                  </span>
+                  <span className="text-[10px] font-bold uppercase tracking-wider" style={{ color: p.uid ? (p.uid === currentUid ? '#7ee787' : '#f0b86e') : 'var(--fh-text-muted)' }}>
+                    {p.uid ? (p.uid === currentUid ? 'Claimed by you' : 'Claimed') : 'Available'}
                   </span>
                 </button>
               );

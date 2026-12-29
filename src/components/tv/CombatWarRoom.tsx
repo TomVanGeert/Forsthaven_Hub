@@ -1196,6 +1196,9 @@ export const CombatWarRoom: React.FC<CombatWarRoomProps> = ({
                       style={{ color: 'var(--fh-text-heading)' }}
                     >
                       {player.name}
+                      {player.uid && (
+                        <span title="Claimed by a phone" aria-label="Connected" className="ml-2 inline-block h-2.5 w-2.5 rounded-full bg-[#7ee787] align-middle shadow-[0_0_8px_#7ee787]" />
+                      )}
                     </h3>
                     <p
                       className="truncate text-xs font-semibold uppercase tracking-wider"
