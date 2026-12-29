@@ -5,6 +5,7 @@ import {
   Edit3,
   Eye,
   Flag,
+  Heart,
   Lock,
   Minus,
   Plus,
@@ -13,6 +14,7 @@ import {
   ShieldAlert,
   Skull,
   Sparkles,
+  Star,
   Swords,
   Trophy,
   X,
@@ -1176,68 +1178,126 @@ export const CombatWarRoom: React.FC<CombatWarRoomProps> = ({
       {/* 4-Player Party Status Cards */}
       <section aria-label="Party status and live stats">
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
-          {room.players.map((player) => (
-            <article
-              key={player.id}
-              className="fh-panel flex flex-col justify-between gap-3 p-4"
-              style={{
-                borderTop: `3px solid ${player.color}`,
-              }}
-            >
-              <div className="flex items-center justify-between gap-3">
-                <div className="flex min-w-0 items-center gap-3">
+          {room.players.map((player) => {
+            const hasVitals =
+              typeof player.hp === 'number' ||
+              typeof player.maxHp === 'number' ||
+              typeof player.xp === 'number';
+            const maxHp = Math.max(1, Math.min(99, player.maxHp ?? 10));
+            const hp = Math.max(0, Math.min(maxHp, player.hp ?? maxHp));
+            const xp = Math.max(0, Math.min(99, player.xp ?? 0));
+            const hpPct = (hp / maxHp) * 100;
+            const hpRatio = hp / maxHp;
+            const hpColor =
+              hp <= 0
+                ? '#94a3b8'
+                : hpRatio <= 0.25
+                  ? '#fb7185'
+                  : hpRatio <= 0.5
+                    ? '#fcd34d'
+                    : '#6ee7b7';
+            const hpBarColor =
+              hp <= 0
+                ? '#64748b'
+                : hpRatio <= 0.25
+                  ? '#f43f5e'
+                  : hpRatio <= 0.5
+                    ? '#f59e0b'
+                    : '#10b981';
+
+            return (
+              <article
+                key={player.id}
+                className="fh-panel flex flex-col justify-between gap-3 p-4"
+                style={{
+                  borderTop: `3px solid ${player.color}`,
+                }}
+              >
+                <div className="flex items-center justify-between gap-3">
+                  <div className="flex min-w-0 items-center gap-3">
+                    <div
+                      className="flex h-12 w-12 shrink-0 items-center justify-center rounded-lg border"
+                      style={{
+                        borderColor: `color-mix(in srgb, ${player.color} 55%, var(--fh-border))`,
+                        backgroundColor: `color-mix(in srgb, ${player.color} 16%, var(--fh-surface-2))`,
+                      }}
+                    >
+                      <ClassCrest iconId={player.iconId} color={player.color} size={32} />
+                    </div>
+                    <div className="min-w-0">
+                      <h3
+                        className="fh-display truncate text-xl font-bold leading-tight"
+                        style={{ color: 'var(--fh-text-heading)' }}
+                      >
+                        {player.name}
+                        {player.uid && (
+                          <span title="Claimed by a phone" aria-label="Connected" className="ml-2 inline-block h-2.5 w-2.5 rounded-full bg-[#7ee787] align-middle shadow-[0_0_8px_#7ee787]" />
+                        )}
+                      </h3>
+                      <p
+                        className="truncate text-xs font-semibold uppercase tracking-wider"
+                        style={{ color: player.color }}
+                      >
+                        {player.classTitle}
+                      </p>
+                    </div>
+                  </div>
+
                   <div
-                    className="flex h-12 w-12 shrink-0 items-center justify-center rounded-lg border"
+                    className="shrink-0 rounded-md border px-2 py-1 text-center"
                     style={{
-                      borderColor: `color-mix(in srgb, ${player.color} 55%, var(--fh-border))`,
-                      backgroundColor: `color-mix(in srgb, ${player.color} 16%, var(--fh-surface-2))`,
+                      borderColor: 'var(--fh-border)',
+                      backgroundColor: 'var(--fh-surface-2)',
                     }}
+                    title="Side-Bet Points"
                   >
-                    <ClassCrest iconId={player.iconId} color={player.color} size={32} />
-                  </div>
-                  <div className="min-w-0">
-                    <h3
-                      className="fh-display truncate text-xl font-bold leading-tight"
-                      style={{ color: 'var(--fh-text-heading)' }}
+                    <div
+                      className="fh-tabular text-base font-black leading-none"
+                      style={{ color: 'var(--fh-warning)' }}
                     >
-                      {player.name}
-                      {player.uid && (
-                        <span title="Claimed by a phone" aria-label="Connected" className="ml-2 inline-block h-2.5 w-2.5 rounded-full bg-[#7ee787] align-middle shadow-[0_0_8px_#7ee787]" />
-                      )}
-                    </h3>
-                    <p
-                      className="truncate text-xs font-semibold uppercase tracking-wider"
-                      style={{ color: player.color }}
+                      {player.betPoints}
+                    </div>
+                    <div
+                      className="mt-0.5 text-[0.55rem] font-bold uppercase tracking-wider"
+                      style={{ color: 'var(--fh-text-subtle)' }}
                     >
-                      {player.classTitle}
-                    </p>
+                      Pts
+                    </div>
                   </div>
                 </div>
 
-                <div
-                  className="shrink-0 rounded-md border px-2 py-1 text-center"
-                  style={{
-                    borderColor: 'var(--fh-border)',
-                    backgroundColor: 'var(--fh-surface-2)',
-                  }}
-                  title="Side-Bet Points"
-                >
-                  <div
-                    className="fh-tabular text-base font-black leading-none"
-                    style={{ color: 'var(--fh-warning)' }}
-                  >
-                    {player.betPoints}
-                  </div>
-                  <div
-                    className="mt-0.5 text-[0.55rem] font-bold uppercase tracking-wider"
-                    style={{ color: 'var(--fh-text-subtle)' }}
-                  >
-                    Pts
-                  </div>
-                </div>
-              </div>
+                {/* Optional Live Vitals (only shown when player tracks HP/XP in app) */}
+                {hasVitals && (
+                  <div className="flex items-center gap-2.5" aria-label={`${player.name} vitals`}>
+                    <div className="min-w-0 flex-1">
+                      <div className="mb-1 flex items-center justify-between gap-2 text-[0.65rem] font-extrabold uppercase tracking-wider">
+                        <span className="flex items-center gap-1" style={{ color: hpColor }}>
+                          <Heart className="h-3.5 w-3.5 shrink-0 fill-current/25" />
+                          <span>HP</span>
+                        </span>
+                        <span className="fh-tabular text-xs font-black" style={{ color: hpColor }}>
+                          {hp}/{maxHp}
+                        </span>
+                      </div>
+                      <div className="h-1.5 w-full overflow-hidden rounded-full bg-black/45">
+                        <div
+                          className="h-full rounded-full transition-all duration-300"
+                          style={{ width: `${hpPct}%`, backgroundColor: hpBarColor }}
+                        />
+                      </div>
+                    </div>
 
-              {/* Stat Pills */}
+                    <div
+                      className="fh-tabular flex shrink-0 items-center gap-1 rounded-md border border-sky-400/35 bg-sky-500/12 px-2 py-1 text-xs font-black text-sky-300"
+                      title="Scenario XP"
+                    >
+                      <Star className="h-3.5 w-3.5 shrink-0 fill-sky-400/20" />
+                      <span>{xp} XP</span>
+                    </div>
+                  </div>
+                )}
+
+                {/* Stat Pills */}
               <div className="grid grid-cols-5 gap-1.5 text-center">
                 {[
                   { label: 'Crit', value: player.stats.crits, color: 'var(--fh-crit)' },
@@ -1299,9 +1359,10 @@ export const CombatWarRoom: React.FC<CombatWarRoomProps> = ({
                     );
                   })
                 )}
-              </div>
-            </article>
-          ))}
+                </div>
+              </article>
+            );
+          })}
         </div>
       </section>
 

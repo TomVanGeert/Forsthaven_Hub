@@ -256,6 +256,14 @@ function clampPlayer(p: Player, memberSet?: Set<string>): Player {
       ? clampStr(p.uid.trim(), 128)
       : undefined;
 
+  const hasVitals =
+    (typeof p.hp === 'number' && Number.isFinite(p.hp)) ||
+    (typeof p.maxHp === 'number' && Number.isFinite(p.maxHp)) ||
+    (typeof p.xp === 'number' && Number.isFinite(p.xp));
+  const clampedMaxHp = hasVitals ? clampInt(p.maxHp, 1, 99, 10) : undefined;
+  const clampedHp = hasVitals ? clampInt(p.hp, 0, clampedMaxHp!, clampedMaxHp!) : undefined;
+  const clampedXp = hasVitals ? clampInt(p.xp, 0, 99, 0) : undefined;
+
   return {
     id: clampStr(p.id, 64),
     ...(validUid ? { uid: validUid } : {}),
@@ -280,6 +288,7 @@ function clampPlayer(p: Player, memberSet?: Set<string>): Player {
         ).slice(0, 20)
       : [],
     betPoints: clampInt(p.betPoints, -9999, 99999, 0),
+    ...(hasVitals ? { hp: clampedHp, maxHp: clampedMaxHp, xp: clampedXp } : {}),
   };
 }
 

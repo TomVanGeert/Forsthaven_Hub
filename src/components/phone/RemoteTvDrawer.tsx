@@ -144,12 +144,19 @@ export function applySetupNextScenario(
           },
         }
       : {}),
-    ...(opts.resetStats
+    ...(opts.resetStats || opts.resetRoundAndState
       ? {
-          players: prev.players.map((p) => ({
-            ...p,
-            stats: createEmptyStats(),
-          })),
+          players: prev.players.map((p) => {
+            const hasVitals =
+              typeof p.maxHp === 'number' || typeof p.hp === 'number' || typeof p.xp === 'number';
+            return {
+              ...p,
+              ...(opts.resetStats ? { stats: createEmptyStats() } : {}),
+              ...(opts.resetRoundAndState && hasVitals
+                ? { hp: p.maxHp ?? 10, maxHp: p.maxHp ?? 10, xp: 0 }
+                : {}),
+            };
+          }),
         }
       : {}),
     ...(opts.clearOpenBets

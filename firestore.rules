@@ -9,7 +9,7 @@ rules_version = '2';
 //       elements(6 keys), initiativePhase, outpost(13 keys incl. herbs 6 keys), votePhase,
 //       lastSfx(null | 4 keys), showdown(2..6 keys), audio(5 keys incl. ambientVolumes 5 keys)
 //   Subcollections under /rooms/{roomCode}/ (strictly validated per field):
-//     - players/{playerId}, initiatives/{ownerId}, bosses/{bossId}, bets/{betId},
+//     - players/{playerId} (optional uid, optional hp/maxHp/xp), initiatives/{ownerId}, bosses/{bossId}, bets/{betId},
 //       votes/{voterId}, history/{entryId}, toasts/{toastId}
 //
 // Access Matrix:
@@ -252,7 +252,7 @@ service cloud.firestore {
 
     function isValidPlayer(d, playerId, roomCode) {
       return d.keys().hasAll(['id', 'name', 'classTitle', 'color', 'iconId', 'stats', 'badges', 'betPoints'])
-        && d.keys().hasOnly(['id', 'uid', 'name', 'classTitle', 'color', 'iconId', 'stats', 'badges', 'betPoints'])
+        && d.keys().hasOnly(['id', 'uid', 'name', 'classTitle', 'color', 'iconId', 'stats', 'badges', 'betPoints', 'hp', 'maxHp', 'xp'])
         && d.id == playerId && d.id.size() <= 64
         && (
           !('uid' in d)
@@ -274,7 +274,10 @@ service cloud.firestore {
           'null_magnet', 'crit_machine', 'loot_goblin', 'breachmaster', 'heavy_hitter',
           'iron_wall', 'first_to_fall', 'slayer', 'oracle_bettor', 'frost_veteran'
         ])
-        && d.betPoints is int && d.betPoints >= -9999 && d.betPoints <= 99999;
+        && d.betPoints is int && d.betPoints >= -9999 && d.betPoints <= 99999
+        && (!('maxHp' in d) || (d.maxHp is int && d.maxHp >= 1 && d.maxHp <= 99))
+        && (!('hp' in d) || (d.hp is int && d.hp >= 0 && d.hp <= d.get('maxHp', 99)))
+        && (!('xp' in d) || (d.xp is int && d.xp >= 0 && d.xp <= 99));
     }
 
     function isValidInitiative(d, ownerId) {

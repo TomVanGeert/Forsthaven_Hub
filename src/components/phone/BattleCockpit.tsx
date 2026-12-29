@@ -513,6 +513,7 @@ export function BattleCockpit({
         <PersonalVitalsBar
           roomCode={room.roomCode}
           activePlayer={activePlayer}
+          onMutate={onMutate}
           onPushUndo={onPushUndo}
         />
 

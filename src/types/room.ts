@@ -111,6 +111,9 @@ export interface Player {
   stats: PlayerStats;
   badges: string[];
   betPoints: number;
+  hp?: number;
+  maxHp?: number;
+  xp?: number;
 }
 
 export interface InitiativeEntry {

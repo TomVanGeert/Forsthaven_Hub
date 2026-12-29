@@ -208,12 +208,18 @@ export const SetupNextScenarioDialog: React.FC<SetupNextScenarioDialogProps> = (
         }
       }
 
-      const nextPlayers = resetHeroStats
-        ? prev.players.map((p) => ({
-            ...p,
-            stats: createEmptyStats(),
-          }))
-        : prev.players;
+      const nextPlayers =
+        resetHeroStats || resetBoard
+          ? prev.players.map((p) => {
+              const hasVitals =
+                typeof p.maxHp === 'number' || typeof p.hp === 'number' || typeof p.xp === 'number';
+              return {
+                ...p,
+                ...(resetHeroStats ? { stats: createEmptyStats() } : {}),
+                ...(resetBoard && hasVitals ? { hp: p.maxHp ?? 10, maxHp: p.maxHp ?? 10, xp: 0 } : {}),
+              };
+            })
+          : prev.players;
 
       const nextInitiatives = resetBoard
         ? prev.players.map((p) => ({
