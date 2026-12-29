@@ -6,6 +6,7 @@ import {
   LogIn,
   Plus,
   RefreshCw,
+  Smartphone,
   Wifi,
 } from 'lucide-react';
 import type {
@@ -18,9 +19,11 @@ import type {
 import { evaluateNewBadges } from './lib/badges';
 import { uid } from './lib/constants';
 import {
+  completeRedirectSignIn,
   isFirebaseConfigured,
   isPopupFallbackError,
   signInWithGoogle,
+  signInWithGoogleRedirect,
   signOutUser,
   subscribeAuth,
   type FirestoreErrorInfo,
@@ -69,7 +72,7 @@ function parseHashRoute(hash: string): ParsedRoute {
     return { roomCode: null, explicitRole: null };
   }
   const normalized = normalizeRoomCode(decodeURIComponent(match[1]));
-  if (!/^[A-Z0-9-]{4,12}$/.test(normalized)) {
+  if (!/^[A-Z0-9-]{4,16}$/.test(normalized)) {
     return { roomCode: null, explicitRole: null };
   }
   const params = new URLSearchParams(queryPart);
@@ -286,6 +289,7 @@ export function App(): React.ReactElement {
     isFirebaseConfigured && !preferLocal ? 'cloud' : 'local',
   );
   const [roomLoading, setRoomLoading] = useState<boolean>(false);
+  const [joiningRoom, setJoiningRoom] = useState<boolean>(false);
   const [roomNotFound, setRoomNotFound] = useState<boolean>(false);
 
   const [activePlayerId, setActivePlayerIdState] = useState<string>('');
@@ -309,13 +313,32 @@ export function App(): React.ReactElement {
     setRecentRooms(getRecentRooms());
   }, []);
 
-  // Auth subscription
+  // Auth subscription + complete mobile redirect sign-in once on mount
   useEffect(() => {
+    let active = true;
     const unsubscribe = subscribeAuth((nextUser) => {
+      if (!active) return;
       setUser(nextUser);
       setAuthReady(true);
     });
-    return unsubscribe;
+
+    if (isFirebaseConfigured) {
+      completeRedirectSignIn()
+        .then((redirectUser) => {
+          if (!active || !redirectUser) return;
+          setUser(redirectUser);
+          setAuthReady(true);
+        })
+        .catch((err) => {
+          if (!active) return;
+          setErrorState(parseErrorDisplay(err));
+        });
+    }
+
+    return () => {
+      active = false;
+      unsubscribe();
+    };
   }, []);
 
   // Hash route listener
@@ -325,6 +348,7 @@ export function App(): React.ReactElement {
       setRoute(next);
       setErrorState(null);
       setRoomNotFound(false);
+      setJoiningRoom(false);
       if (next.roomCode) {
         const resolved = resolveInitialRole(next.roomCode, next.explicitRole);
         setRole(resolved);
@@ -340,11 +364,12 @@ export function App(): React.ReactElement {
   }, [refreshRecentRooms]);
 
   // Keep document theme and surface synchronized across all 4 themes & phone dark lock
+  // (sync phone dark lock immediately even before room finishes loading!)
   useEffect(() => {
     const activeTheme = room?.theme ?? lobbyTheme;
     document.documentElement.dataset.theme = activeTheme;
-    document.documentElement.dataset.surface = route.roomCode && room && role === 'phone' ? 'phone' : 'tv';
-  }, [room?.theme, lobbyTheme, route.roomCode, room, role]);
+    document.documentElement.dataset.surface = route.roomCode && role === 'phone' ? 'phone' : 'tv';
+  }, [room?.theme, lobbyTheme, route.roomCode, role]);
 
   // Sync lobby theme preference
   const handleSelectLobbyTheme = useCallback((nextTheme: TVThemeId) => {
@@ -358,6 +383,7 @@ export function App(): React.ReactElement {
     writeStorage(PREFER_LOCAL_KEY, String(nextPreferLocal));
     setErrorState(null);
     setRoomNotFound(false);
+    setJoiningRoom(false);
     joinAttemptedRef.current.clear();
   }, []);
 
@@ -367,6 +393,7 @@ export function App(): React.ReactElement {
     if (!code) {
       setRoom(null);
       setRoomLoading(false);
+      setJoiningRoom(false);
       setRoomNotFound(false);
       return;
     }
@@ -379,12 +406,14 @@ export function App(): React.ReactElement {
       if (!user) {
         setRoom(null);
         setRoomLoading(false);
+        setJoiningRoom(false);
         return;
       }
     }
 
     let active = true;
     setRoomLoading(true);
+    setJoiningRoom(false);
     setRoomNotFound(false);
 
     const unsubscribe = subscribeRoom(
@@ -396,6 +425,7 @@ export function App(): React.ReactElement {
 
         if (!snapshot) {
           setRoom(null);
+          setJoiningRoom(false);
           setRoomNotFound(true);
           return;
         }
@@ -410,17 +440,32 @@ export function App(): React.ReactElement {
           const attemptKey = `${code}:${user.uid}`;
           if (!joinAttemptedRef.current.has(attemptKey)) {
             joinAttemptedRef.current.add(attemptKey);
-            joinRoom(code, user.uid, false).catch((err) => {
-              if (!active) return;
-              joinAttemptedRef.current.delete(attemptKey);
-              setErrorState(parseErrorDisplay(err));
-            });
+            setJoiningRoom(true);
+            joinRoom(code, user.uid, false)
+              .then((result) => {
+                if (!active) return;
+                if (result.room) {
+                  setRoom(result.room);
+                }
+              })
+              .catch((err) => {
+                if (!active) return;
+                joinAttemptedRef.current.delete(attemptKey);
+                setErrorState(parseErrorDisplay(err));
+              })
+              .finally(() => {
+                if (!active) return;
+                setJoiningRoom(false);
+              });
           }
+        } else {
+          setJoiningRoom(false);
         }
       },
       (err) => {
         if (!active) return;
         setRoomLoading(false);
+        setJoiningRoom(false);
         setErrorState(parseErrorDisplay(err));
       },
       effectivePreferLocal,
@@ -490,6 +535,10 @@ export function App(): React.ReactElement {
     try {
       await signInWithGoogle();
     } catch (err) {
+      const msg = err instanceof Error ? err.message.toLowerCase() : '';
+      if (msg.includes('redirecting to google sign-in') || msg.includes('redirecting from 127.0.0.1')) {
+        return;
+      }
       lastRetryRef.current = () => {
         void handleSignInGoogle();
       };
@@ -498,12 +547,31 @@ export function App(): React.ReactElement {
           title: 'Google Sign-In popup was blocked or closed',
           message:
             'Your browser prevented or dismissed the Google Sign-In window before finishing.',
-          hint: 'Allow popups for this site and click Retry, or switch to Local Live-Sync to play in this browser.',
+          hint: 'Use the redirect sign-in option below, allow popups for this site, or switch to Local Live-Sync.',
         });
       } else {
         setErrorState(parseErrorDisplay(err));
       }
     } finally {
+      setBusyAction(null);
+    }
+  }, []);
+
+  const handleSignInGoogleRedirect = useCallback(async () => {
+    setBusyAction('signin-redirect');
+    setErrorState(null);
+    lastRetryRef.current = null;
+    try {
+      await signInWithGoogleRedirect();
+    } catch (err) {
+      const msg = err instanceof Error ? err.message.toLowerCase() : '';
+      if (msg.includes('redirecting to google sign-in') || msg.includes('redirecting from 127.0.0.1')) {
+        return;
+      }
+      lastRetryRef.current = () => {
+        void handleSignInGoogleRedirect();
+      };
+      setErrorState(parseErrorDisplay(err));
       setBusyAction(null);
     }
   }, []);
@@ -818,7 +886,7 @@ export function App(): React.ReactElement {
     : undefined;
 
   const errorBanner = errorState ? (
-    <div className="fixed left-1/2 top-3 z-50 w-[min(94vw,42rem)] -translate-x-1/2">
+    <div className="fh-scroll fixed left-1/2 top-2 z-50 max-h-[45dvh] w-[calc(100vw-1rem)] max-w-[42rem] -translate-x-1/2 overflow-y-auto overscroll-contain">
       <ErrorAlertCard
         error={errorState}
         onDismiss={handleDismissError}
@@ -857,20 +925,33 @@ export function App(): React.ReactElement {
     );
   }
 
+  const surfaceAttr = role === 'phone' ? 'phone' : 'tv';
+
   // 2. Cloud sign-in gate when opening a room link while signed out
   if (needsCloudSignIn) {
     return (
-      <div className="fh-ambient-bg relative flex min-h-dvh items-center justify-center p-4">
+      <div
+        data-surface={surfaceAttr}
+        className="fh-ambient-bg relative flex min-h-dvh items-center justify-center overflow-y-auto px-4 py-6"
+      >
         <AtmosphereCanvas season="winter" theme={lobbyTheme} intensity={0.8} />
         {errorBanner}
-        <main className="fh-panel fh-panel-accent relative z-10 w-full max-w-md p-6 text-center sm:p-8">
+        <main className="fh-panel fh-panel-accent relative z-10 w-full max-w-md p-5 text-center sm:p-7">
           <div className="relative z-10 flex flex-col items-center">
-            <FrosthavenCrest className="h-16 w-16 drop-shadow-[0_0_20px_var(--fh-accent-glow)]" />
-            <span className="fh-tabular mt-4 inline-flex items-center gap-1.5 rounded-full border border-[var(--fh-border-strong)] bg-[var(--fh-accent-soft)] px-3 py-1 text-xs font-bold tracking-[0.2em] text-[var(--fh-accent-2)]">
-              <Cloud className="h-3.5 w-3.5" />
-              {route.roomCode}
-            </span>
-            <h1 className="fh-display mt-3 text-xl font-bold uppercase tracking-[0.08em] text-[var(--fh-text-heading)] sm:text-2xl">
+            <FrosthavenCrest className="h-14 w-14 drop-shadow-[0_0_20px_var(--fh-accent-glow)] sm:h-16 sm:w-16" />
+            <div className="mt-3.5 flex flex-wrap items-center justify-center gap-2">
+              <span className="fh-tabular inline-flex items-center gap-1.5 rounded-full border border-[var(--fh-border-strong)] bg-[var(--fh-accent-soft)] px-3 py-1 text-xs font-bold tracking-[0.16em] text-[var(--fh-accent-2)]">
+                <Cloud className="h-3.5 w-3.5" />
+                {route.roomCode}
+              </span>
+              {role === 'phone' && (
+                <span className="inline-flex items-center gap-1 rounded-full border border-[var(--fh-border)] bg-[var(--fh-surface-2)]/85 px-2.5 py-1 text-[11px] font-semibold uppercase tracking-[0.12em] text-[var(--fh-text-heading)]">
+                  <Smartphone className="h-3 w-3 text-[var(--fh-accent)]" />
+                  Phone Controller
+                </span>
+              )}
+            </div>
+            <h1 className="fh-display mt-3 text-lg font-bold uppercase tracking-[0.06em] text-[var(--fh-text-heading)] sm:text-2xl">
               Sign in with Google to join room {route.roomCode}
             </h1>
             <p className="mt-2 text-xs leading-relaxed text-[var(--fh-text-muted)] sm:text-sm">
@@ -881,7 +962,7 @@ export function App(): React.ReactElement {
               type="button"
               onClick={handleSignInGoogle}
               disabled={busyAction !== null}
-              className="fh-focus-ring mt-6 flex w-full cursor-pointer items-center justify-center gap-2 rounded-lg bg-[var(--fh-accent)] px-5 py-3.5 text-sm font-bold uppercase tracking-[0.1em] text-[var(--fh-accent-ink)] shadow-[0_0_20px_var(--fh-accent-glow)] transition hover:brightness-110 disabled:opacity-60"
+              className="fh-focus-ring mt-5 flex w-full cursor-pointer items-center justify-center gap-2 rounded-lg bg-[var(--fh-accent)] px-5 py-3.5 text-sm font-bold uppercase tracking-[0.1em] text-[var(--fh-accent-ink)] shadow-[0_0_20px_var(--fh-accent-glow)] transition hover:brightness-110 disabled:opacity-60"
             >
               <LogIn className="h-4 w-4" />
               {busyAction === 'signin' ? 'Signing in…' : 'Sign in with Google'}
@@ -889,8 +970,20 @@ export function App(): React.ReactElement {
 
             <button
               type="button"
+              onClick={handleSignInGoogleRedirect}
+              disabled={busyAction !== null}
+              className="fh-focus-ring mt-2.5 flex w-full cursor-pointer items-center justify-center gap-1.5 rounded-lg border border-[var(--fh-border-strong)]/60 bg-[var(--fh-surface-2)]/65 px-4 py-2.5 text-xs font-medium text-[var(--fh-text-heading)] transition hover:bg-[var(--fh-accent-soft)] disabled:opacity-60"
+            >
+              <LogIn className="h-3.5 w-3.5 text-[var(--fh-accent)]" />
+              {busyAction === 'signin-redirect'
+                ? 'Redirecting to Google…'
+                : 'Sign in via redirect (if popup fails)'}
+            </button>
+
+            <button
+              type="button"
               onClick={() => handleTogglePreferLocal(true)}
-              className="fh-focus-ring mt-3 flex w-full cursor-pointer items-center justify-center gap-2 rounded-lg border border-[var(--fh-border)] bg-[var(--fh-surface-2)]/75 px-4 py-2.5 text-xs font-semibold text-[var(--fh-text-heading)] transition hover:border-[var(--fh-border-strong)]"
+              className="fh-focus-ring mt-2.5 flex w-full cursor-pointer items-center justify-center gap-2 rounded-lg border border-[var(--fh-border)] bg-[var(--fh-surface-2)]/75 px-4 py-2.5 text-xs font-semibold text-[var(--fh-text-heading)] transition hover:border-[var(--fh-border-strong)]"
             >
               <Wifi className="h-3.5 w-3.5 text-[var(--fh-success)]" />
               Test in Local Live-Sync Instead
@@ -910,15 +1003,19 @@ export function App(): React.ReactElement {
     );
   }
 
-  // 3. Loading state
-  if (roomLoading && !room) {
+  // 3. Loading or auto-joining state (prevents flashing "Room Not Found" during QR join)
+  if ((roomLoading && !room) || joiningRoom) {
     return (
-      <div className="fh-ambient-bg relative flex min-h-dvh items-center justify-center p-4">
+      <div
+        data-surface={surfaceAttr}
+        className="fh-ambient-bg relative flex min-h-dvh items-center justify-center overflow-y-auto px-4 py-6"
+      >
         <AtmosphereCanvas season="winter" theme={lobbyTheme} intensity={0.75} />
-        <div className="fh-panel relative z-10 flex flex-col items-center gap-3 px-8 py-7 text-center">
+        {errorBanner}
+        <div className="fh-panel relative z-10 flex flex-col items-center gap-3 px-7 py-6 text-center">
           <RefreshCw className="relative z-10 h-7 w-7 animate-spin text-[var(--fh-accent)]" />
-          <p className="fh-display relative z-10 text-sm font-bold uppercase tracking-[0.2em] text-[var(--fh-text-heading)]">
-            Opening {route.roomCode}
+          <p className="fh-display relative z-10 text-sm font-bold uppercase tracking-[0.18em] text-[var(--fh-text-heading)]">
+            {joiningRoom ? `Joining room ${route.roomCode}...` : `Opening ${route.roomCode}`}
           </p>
         </div>
       </div>
@@ -928,10 +1025,13 @@ export function App(): React.ReactElement {
   // 4. Room not found state (offer instant creation)
   if (roomNotFound || !room) {
     return (
-      <div className="fh-ambient-bg relative flex min-h-dvh items-center justify-center p-4">
+      <div
+        data-surface={surfaceAttr}
+        className="fh-ambient-bg relative flex min-h-dvh items-center justify-center overflow-y-auto px-4 py-6"
+      >
         <AtmosphereCanvas season="winter" theme={lobbyTheme} intensity={0.75} />
         {errorBanner}
-        <main className="fh-panel relative z-10 w-full max-w-md p-6 text-center sm:p-8">
+        <main className="fh-panel relative z-10 w-full max-w-md p-5 text-center sm:p-7">
           <div className="relative z-10 flex flex-col items-center">
             <FrosthavenCrest className="h-14 w-14 opacity-85" />
             <h1 className="fh-display mt-3 text-xl font-bold uppercase tracking-[0.08em] text-[var(--fh-text-heading)]">

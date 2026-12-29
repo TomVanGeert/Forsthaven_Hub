@@ -326,6 +326,7 @@
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
     text-size-adjust: 100%;
+    overflow-x: hidden;
   }
 
   body {
@@ -333,9 +334,15 @@
     margin: 0;
     background: var(--fh-bg-vignette);
     background-color: var(--fh-bg);
-    background-attachment: fixed;
+    background-attachment: scroll;
     color: var(--fh-text);
     overflow-x: hidden;
+  }
+
+  @media (min-width: 768px) {
+    body {
+      background-attachment: fixed;
+    }
   }
 
   h1,

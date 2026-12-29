@@ -299,7 +299,7 @@ export function PhoneView({
       className="fh-ambient-bg fh-safe-x relative flex h-[100dvh] w-full flex-col overflow-hidden text-[var(--fh-text)]"
     >
       {/* Persistent Slim Top Bar */}
-      <header className="fh-safe-top flex shrink-0 items-center justify-between gap-2 border-b border-[var(--fh-border)] bg-[color-mix(in_srgb,var(--fh-surface)_90%,black)] px-2.5 pb-1.5 pt-1.5 backdrop-blur-md">
+      <header className="fh-safe-top flex shrink-0 items-center justify-between gap-1.5 border-b border-[var(--fh-border)] bg-[color-mix(in_srgb,var(--fh-surface)_90%,black)] px-2 pb-1.5 pt-1.5 backdrop-blur-md sm:gap-2 sm:px-2.5">
         <button
           type="button"
           onClick={() => {
@@ -307,23 +307,23 @@ export function PhoneView({
             setSwitcherOpen(true);
           }}
           aria-label={`Switch active hero (${activePlayer.name})`}
-          className="fh-focus-ring flex min-h-[42px] min-w-0 max-w-[54%] items-center gap-2 rounded-full border bg-black/35 py-1 pl-1.5 pr-2.5 transition-transform active:scale-95"
+          className="fh-focus-ring flex min-h-[40px] min-w-0 max-w-[50%] items-center gap-1.5 rounded-full border bg-black/35 py-1 pl-1 pr-2 transition-transform active:scale-95 sm:min-h-[42px] sm:gap-2 sm:pl-1.5 sm:pr-2.5"
           style={{ borderColor: `${activePlayer.color}88` }}
         >
           <span
-            className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full border border-white/15 bg-black/50"
+            className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full border border-white/15 bg-black/50 sm:h-7 sm:w-7"
             style={{ boxShadow: `0 0 10px ${activePlayer.color}44` }}
           >
-            <ClassCrest iconId={activePlayer.iconId} color={activePlayer.color} size={18} />
+            <ClassCrest iconId={activePlayer.iconId} color={activePlayer.color} size={17} />
           </span>
-          <span className="truncate text-sm font-extrabold text-[var(--fh-text-heading)]">
+          <span className="truncate text-xs font-extrabold text-[var(--fh-text-heading)] sm:text-sm">
             {activePlayer.name}
           </span>
           <ChevronDown className="h-3.5 w-3.5 shrink-0 text-[var(--fh-text-muted)]" />
         </button>
 
-        <div className="flex shrink-0 items-center gap-1.5">
-          <div className="fh-tabular flex min-h-[38px] items-center rounded-full border border-[var(--fh-border)] bg-[var(--fh-surface-2)] px-2.5 text-xs font-black tracking-wide text-[var(--fh-accent-2)]">
+        <div className="flex shrink-0 items-center gap-1 sm:gap-1.5">
+          <div className="fh-tabular flex min-h-[36px] items-center rounded-full border border-[var(--fh-border)] bg-[var(--fh-surface-2)] px-2 text-[11px] font-black tracking-wide text-[var(--fh-accent-2)] sm:min-h-[38px] sm:px-2.5 sm:text-xs">
             R{room.round}
           </div>
 
@@ -334,9 +334,9 @@ export function PhoneView({
               setBossOpen(true);
             }}
             aria-label="Open Bosses and Foes drawer"
-            className="fh-focus-ring relative flex h-[42px] w-[42px] items-center justify-center rounded-full border border-rose-500/45 bg-rose-500/15 text-rose-200 transition-transform active:scale-90"
+            className="fh-focus-ring relative flex h-[38px] w-[38px] items-center justify-center rounded-full border border-rose-500/45 bg-rose-500/15 text-rose-200 transition-transform active:scale-90 sm:h-[42px] sm:w-[42px]"
           >
-            <Skull className="h-[18px] w-[18px]" />
+            <Skull className="h-[17px] w-[17px] sm:h-[18px] sm:w-[18px]" />
             {aliveBossCount > 0 && (
               <span className="fh-tabular absolute -right-0.5 -top-0.5 flex h-4 min-w-[16px] items-center justify-center rounded-full bg-rose-500 px-1 text-[9px] font-black text-white">
                 {aliveBossCount}
@@ -351,15 +351,15 @@ export function PhoneView({
               setTvOpen(true);
             }}
             aria-label="Open TV Remote Control drawer"
-            className="fh-focus-ring flex h-[42px] w-[42px] items-center justify-center rounded-full border border-[var(--fh-accent)] bg-[var(--fh-accent-soft)] text-[var(--fh-accent-2)] transition-transform active:scale-90"
+            className="fh-focus-ring flex h-[38px] w-[38px] items-center justify-center rounded-full border border-[var(--fh-accent)] bg-[var(--fh-accent-soft)] text-[var(--fh-accent-2)] transition-transform active:scale-90 sm:h-[42px] sm:w-[42px]"
           >
-            <Tv className="h-[18px] w-[18px]" />
+            <Tv className="h-[17px] w-[17px] sm:h-[18px] sm:w-[18px]" />
           </button>
         </div>
       </header>
 
       {/* Main Content Area */}
-      <main className="flex min-h-0 flex-1 flex-col overflow-hidden">
+      <main className="fh-scroll flex min-h-0 flex-1 flex-col overflow-y-auto overflow-x-hidden overscroll-contain">
         {tab === 'battle' && (
           <BattleCockpit
             room={room}

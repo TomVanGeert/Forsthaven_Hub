@@ -1,9 +1,11 @@
 import { initializeApp, getApps, type FirebaseApp } from 'firebase/app';
 import {
   getAuth,
+  getRedirectResult,
   GoogleAuthProvider,
   onAuthStateChanged,
   signInWithPopup,
+  signInWithRedirect,
   signOut,
   type Auth,
   type Unsubscribe,
@@ -182,11 +184,19 @@ export function handleFirestoreError(
   throw new Error(JSON.stringify(errInfo));
 }
 
-export async function signInWithGoogle(): Promise<User> {
-  if (!firebaseAuth) {
-    throw new Error('Firebase is not configured. Using Local Live-Sync mode.');
-  }
+export function isMobileBrowser(): boolean {
+  if (typeof navigator === 'undefined') return false;
+  const ua = navigator.userAgent || '';
+  return /Android|webOS|iPhone|iPad|iPod|BlackBerry|IEMobile|Opera Mini/i.test(ua);
+}
 
+function createGoogleProvider(): GoogleAuthProvider {
+  const provider = new GoogleAuthProvider();
+  provider.setCustomParameters({ prompt: 'select_account' });
+  return provider;
+}
+
+function guardLocalhostLoopback(): void {
   // Firebase Auth authorizes localhost rather than numeric IPv4 127.0.0.1.
   if (typeof window !== 'undefined') {
     const standaloneUrl = new URL(window.location.href);
@@ -196,11 +206,59 @@ export async function signInWithGoogle(): Promise<User> {
       throw new Error('Redirecting from 127.0.0.1 to localhost for Google Sign-In.');
     }
   }
+}
 
-  const provider = new GoogleAuthProvider();
-  provider.setCustomParameters({ prompt: 'select_account' });
-  const result = await signInWithPopup(firebaseAuth, provider);
-  return result.user;
+export async function completeRedirectSignIn(): Promise<User | null> {
+  if (!firebaseAuth) return null;
+  try {
+    const result = await getRedirectResult(firebaseAuth);
+    return result?.user ?? null;
+  } catch (err) {
+    const code =
+      err && typeof err === 'object' && typeof (err as { code?: unknown }).code === 'string'
+        ? (err as { code: string }).code
+        : '';
+    if (code === 'auth/no-auth-event' || code === 'auth/null-user') {
+      return null;
+    }
+    throw err;
+  }
+}
+
+export async function signInWithGoogleRedirect(): Promise<never> {
+  if (!firebaseAuth) {
+    throw new Error('Firebase is not configured. Using Local Live-Sync mode.');
+  }
+  guardLocalhostLoopback();
+  await signInWithRedirect(firebaseAuth, createGoogleProvider());
+  throw new Error('Redirecting to Google Sign-In...');
+}
+
+export async function signInWithGoogle(): Promise<User> {
+  if (!firebaseAuth) {
+    throw new Error('Firebase is not configured. Using Local Live-Sync mode.');
+  }
+
+  guardLocalhostLoopback();
+
+  const provider = createGoogleProvider();
+  try {
+    const result = await signInWithPopup(firebaseAuth, provider);
+    return result.user;
+  } catch (err) {
+    const code =
+      err && typeof err === 'object' && typeof (err as { code?: unknown }).code === 'string'
+        ? (err as { code: string }).code
+        : '';
+    if (
+      code === 'auth/popup-blocked' ||
+      code === 'auth/operation-not-supported-in-this-environment'
+    ) {
+      await signInWithRedirect(firebaseAuth, provider);
+      throw new Error('Popup blocked — redirecting to Google Sign-In...');
+    }
+    throw err;
+  }
 }
 
 export async function signOutUser(): Promise<void> {

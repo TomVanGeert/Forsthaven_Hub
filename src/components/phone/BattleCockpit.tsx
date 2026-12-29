@@ -59,7 +59,7 @@ const STAT_BUTTONS: StatButtonDef[] = [
     bg: 'linear-gradient(155deg, rgba(245, 158, 11, 0.28) 0%, rgba(120, 53, 15, 0.34) 55%, rgba(14, 23, 34, 0.96) 100%)',
     glow: 'rgba(245, 158, 11, 0.32)',
     sfx: 'crit_horn',
-    icon: <Zap className="h-5 w-5" />,
+    icon: <Zap className="h-4 w-4 shrink-0 sm:h-5 sm:w-5" />,
   },
   {
     key: 'nulls',
@@ -71,7 +71,7 @@ const STAT_BUTTONS: StatButtonDef[] = [
     bg: 'linear-gradient(155deg, rgba(244, 63, 94, 0.28) 0%, rgba(136, 19, 55, 0.34) 55%, rgba(14, 23, 34, 0.96) 100%)',
     glow: 'rgba(244, 63, 94, 0.32)',
     sfx: 'null_groan',
-    icon: <Ban className="h-5 w-5" />,
+    icon: <Ban className="h-4 w-4 shrink-0 sm:h-5 sm:w-5" />,
   },
   {
     key: 'loot',
@@ -82,7 +82,7 @@ const STAT_BUTTONS: StatButtonDef[] = [
     border: 'rgba(16, 185, 129, 0.6)',
     bg: 'linear-gradient(155deg, rgba(16, 185, 129, 0.24) 0%, rgba(202, 138, 4, 0.2) 55%, rgba(14, 23, 34, 0.96) 100%)',
     glow: 'rgba(52, 211, 153, 0.28)',
-    icon: <Coins className="h-5 w-5" />,
+    icon: <Coins className="h-4 w-4 shrink-0 sm:h-5 sm:w-5" />,
   },
   {
     key: 'kills',
@@ -93,7 +93,7 @@ const STAT_BUTTONS: StatButtonDef[] = [
     border: 'rgba(225, 29, 72, 0.58)',
     bg: 'linear-gradient(155deg, rgba(225, 29, 72, 0.24) 0%, rgba(71, 85, 105, 0.34) 60%, rgba(14, 23, 34, 0.96) 100%)',
     glow: 'rgba(244, 63, 94, 0.25)',
-    icon: <Skull className="h-5 w-5" />,
+    icon: <Skull className="h-4 w-4 shrink-0 sm:h-5 sm:w-5" />,
   },
   {
     key: 'doors',
@@ -104,7 +104,7 @@ const STAT_BUTTONS: StatButtonDef[] = [
     border: 'rgba(56, 189, 248, 0.58)',
     bg: 'linear-gradient(155deg, rgba(56, 189, 248, 0.25) 0%, rgba(12, 74, 110, 0.32) 58%, rgba(14, 23, 34, 0.96) 100%)',
     glow: 'rgba(56, 189, 248, 0.28)',
-    icon: <DoorOpen className="h-5 w-5" />,
+    icon: <DoorOpen className="h-4 w-4 shrink-0 sm:h-5 sm:w-5" />,
   },
   {
     key: 'exhausts',
@@ -115,7 +115,7 @@ const STAT_BUTTONS: StatButtonDef[] = [
     border: 'rgba(139, 92, 246, 0.55)',
     bg: 'linear-gradient(155deg, rgba(139, 92, 246, 0.24) 0%, rgba(51, 65, 85, 0.36) 58%, rgba(14, 23, 34, 0.96) 100%)',
     glow: 'rgba(139, 92, 246, 0.25)',
-    icon: <HeartCrack className="h-5 w-5" />,
+    icon: <HeartCrack className="h-4 w-4 shrink-0 sm:h-5 sm:w-5" />,
   },
 ];
 
@@ -418,10 +418,10 @@ export function BattleCockpit({
 
   return (
     <>
-      <div className="flex min-h-0 flex-1 flex-col gap-1.5 overflow-hidden px-2.5 pb-1.5 pt-1">
+      <div className="flex min-h-full w-full flex-1 flex-col gap-1.5 px-2.5 pb-2 pt-1.5">
         {/* 1. Pinned Giant Initiative Button */}
         <div
-          className="relative flex min-h-[60px] shrink-0 items-stretch gap-1.5"
+          className="relative flex min-h-[58px] shrink-0 items-stretch gap-1.5 sm:min-h-[60px]"
         >
           <button
             type="button"
@@ -429,7 +429,7 @@ export function BattleCockpit({
               haptic(14);
               onOpenInitiative();
             }}
-            className="fh-focus-ring flex flex-1 select-none items-center justify-between gap-2 rounded-2xl border px-3.5 py-2 text-left transition-transform active:scale-[0.98]"
+            className="fh-focus-ring flex min-w-0 flex-1 select-none items-center justify-between gap-2 rounded-2xl border px-3 py-2 text-left transition-transform active:scale-[0.98] sm:px-3.5"
             style={{
               borderColor: isRevealed
                 ? activePlayer.color
@@ -446,29 +446,29 @@ export function BattleCockpit({
                 : 'inset 0 1px 0 rgba(255,255,255,0.12)',
             }}
           >
-            <div className="flex min-w-0 items-center gap-2.5">
+            <div className="flex min-w-0 items-center gap-2 sm:gap-2.5">
               <div
-                className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-white/15 bg-black/35"
+                className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-white/15 bg-black/35 sm:h-10 sm:w-10"
                 style={{
                   boxShadow: isLocked ? '0 0 12px var(--fh-accent-glow)' : undefined,
                 }}
               >
                 {isRevealed ? (
                   <span
-                    className="fh-display fh-tabular text-xl font-black leading-none"
+                    className="fh-display fh-tabular text-lg font-black leading-none sm:text-xl"
                     style={{ color: activePlayer.color }}
                   >
                     {String(myEntry!.value).padStart(2, '0')}
                   </span>
                 ) : isLocked ? (
-                  <Lock className="h-5 w-5 text-[var(--fh-accent-2)]" />
+                  <Lock className="h-4 w-4 text-[var(--fh-accent-2)] sm:h-5 sm:w-5" />
                 ) : (
-                  <ClassCrest iconId={activePlayer.iconId} color={activePlayer.color} size={24} />
+                  <ClassCrest iconId={activePlayer.iconId} color={activePlayer.color} size={22} />
                 )}
               </div>
 
               <div className="min-w-0">
-                <div className="fh-display truncate text-[15px] font-black leading-tight tracking-wide text-[var(--fh-text-heading)]">
+                <div className="fh-display truncate text-[13px] font-black leading-tight tracking-wide text-[var(--fh-text-heading)] sm:text-[15px]">
                   {isCountdown
                     ? 'FLIPPING…'
                     : isRevealed
@@ -477,7 +477,7 @@ export function BattleCockpit({
                         ? 'LOCKED — ••'
                         : 'PICK INITIATIVE'}
                 </div>
-                <div className="truncate text-[11px] font-medium text-[var(--fh-text-muted)]">
+                <div className="truncate text-[10px] font-medium text-[var(--fh-text-muted)] sm:text-[11px]">
                   {isRevealed && myRank
                     ? `${ordinal(myRank.rank)} of ${myRank.total} · Tap to change`
                     : isLocked
@@ -488,7 +488,7 @@ export function BattleCockpit({
             </div>
 
             {!canFlip && (
-              <span className="shrink-0 rounded-xl border border-white/15 bg-black/30 px-2.5 py-1 text-[11px] font-extrabold uppercase tracking-wider text-[var(--fh-accent-2)]">
+              <span className="shrink-0 rounded-xl border border-white/15 bg-black/30 px-2 py-1 text-[10px] font-extrabold uppercase tracking-wider text-[var(--fh-accent-2)] sm:px-2.5 sm:text-[11px]">
                 {isLocked ? 'Edit' : '01–99'}
               </span>
             )}
@@ -498,10 +498,10 @@ export function BattleCockpit({
             <button
               type="button"
               onClick={handleFlipInitiatives}
-              className="fh-focus-ring fh-rune-pulse flex shrink-0 select-none flex-col items-center justify-center rounded-2xl border border-amber-300 bg-gradient-to-b from-amber-400 to-amber-600 px-3.5 text-slate-950 shadow-[0_0_20px_rgba(245,158,11,0.45)] transition-transform active:scale-95"
+              className="fh-focus-ring fh-rune-pulse flex shrink-0 select-none flex-col items-center justify-center rounded-2xl border border-amber-300 bg-gradient-to-b from-amber-400 to-amber-600 px-3 text-slate-950 shadow-[0_0_20px_rgba(245,158,11,0.45)] transition-transform active:scale-95 sm:px-3.5"
             >
               <Sparkles className="h-4 w-4 stroke-[2.5]" />
-              <span className="text-[12px] font-black uppercase leading-tight tracking-wider">
+              <span className="text-[11px] font-black uppercase leading-tight tracking-wider sm:text-[12px]">
                 FLIP!
               </span>
             </button>
@@ -524,7 +524,7 @@ export function BattleCockpit({
                 type="button"
                 onClick={() => handleElementTap(elId)}
                 aria-label={`${meta.label}: ${state}. Tap to cycle.`}
-                className={`fh-focus-ring relative flex min-h-[56px] select-none flex-col items-center justify-center gap-0.5 overflow-hidden rounded-xl border px-0.5 py-1 transition-all active:scale-90 ${
+                className={`fh-focus-ring relative flex min-h-[52px] min-w-0 select-none flex-col items-center justify-center gap-0.5 overflow-hidden rounded-xl border px-0.5 py-1 transition-all active:scale-90 sm:min-h-[56px] ${
                   isFlashing ? 'scale-95' : ''
                 }`}
                 style={{
@@ -544,9 +544,9 @@ export function BattleCockpit({
                     state === 'strong' ? `0 0 14px ${meta.glow}` : undefined,
                 }}
               >
-                <ElementRune element={elId} state={state} size={28} />
+                <ElementRune element={elId} state={state} size={24} />
                 <span
-                  className="text-[9px] font-bold uppercase tracking-wider"
+                  className="max-w-full truncate text-[8px] font-bold uppercase tracking-tight sm:text-[9px] sm:tracking-wider"
                   style={{
                     color:
                       state === 'strong'
@@ -559,7 +559,7 @@ export function BattleCockpit({
                   {meta.label}
                 </span>
                 {/* State indicator bar */}
-                <span className="h-[3px] w-7 overflow-hidden rounded-full bg-black/50">
+                <span className="h-[3px] w-5 overflow-hidden rounded-full bg-black/50 sm:w-7">
                   <span
                     className="block h-full transition-all duration-200"
                     style={{
@@ -574,7 +574,7 @@ export function BattleCockpit({
         </div>
 
         {/* 3. 2×3 Jumbo Color-Coded Stat Buttons */}
-        <div className="grid min-h-0 flex-1 grid-cols-2 grid-rows-3 gap-2">
+        <div className="grid flex-1 grid-cols-2 grid-rows-3 gap-1.5 sm:gap-2">
           {STAT_BUTTONS.map((def) => {
             const count = activePlayer.stats[def.key];
             const isFlashing = flashKey === `stat-${def.key}`;
@@ -583,7 +583,7 @@ export function BattleCockpit({
                 key={def.key}
                 type="button"
                 onClick={() => handleStatTap(def)}
-                className="fh-focus-ring relative flex h-full min-h-[66px] select-none items-center justify-between gap-2 overflow-hidden rounded-2xl border px-3.5 py-2 text-left transition-transform duration-100 active:scale-[0.95]"
+                className="fh-focus-ring relative flex h-full min-h-[58px] min-w-0 select-none items-center justify-between gap-1.5 overflow-hidden rounded-2xl border px-2.5 py-2 text-left transition-transform duration-100 active:scale-[0.95] sm:min-h-[66px] sm:gap-2 sm:px-3.5"
                 style={{
                   borderColor: isFlashing ? '#ffffff' : def.border,
                   background: def.bg,
@@ -600,21 +600,21 @@ export function BattleCockpit({
                   />
                 )}
 
-                <div className="relative flex min-w-0 flex-col justify-center gap-0.5">
-                  <div className="flex items-center gap-1.5" style={{ color: def.color }}>
+                <div className="relative flex min-w-0 flex-1 flex-col justify-center gap-0.5">
+                  <div className="flex min-w-0 items-center gap-1 sm:gap-1.5" style={{ color: def.color }}>
                     {def.icon}
-                    <span className="fh-display text-[17px] font-black leading-none tracking-wide text-white">
+                    <span className="fh-display truncate text-[13px] font-black leading-tight tracking-wide text-white sm:text-[16px]">
                       {def.key === 'crits' ? '×2 CRIT' : def.label}
                     </span>
                   </div>
-                  <span className="truncate text-[10px] font-semibold uppercase tracking-[0.12em] text-white/65">
+                  <span className="truncate text-[9px] font-semibold uppercase tracking-[0.06em] text-white/65 sm:text-[10px] sm:tracking-[0.12em]">
                     {def.sublabel}
                   </span>
                 </div>
 
                 <div className="relative flex shrink-0 flex-col items-end justify-center">
                   <span
-                    className="fh-tabular text-[34px] font-black leading-none"
+                    className="fh-tabular text-[26px] font-black leading-none sm:text-[34px]"
                     style={{
                       color: def.color,
                       textShadow: `0 0 16px ${def.glow}`,
@@ -635,27 +635,27 @@ export function BattleCockpit({
             haptic(14);
             setHitOpen(true);
           }}
-          className="fh-focus-ring flex min-h-[48px] shrink-0 select-none items-center justify-between gap-2 rounded-2xl border border-sky-400/50 bg-gradient-to-r from-sky-500/20 via-[#112233] to-cyan-500/20 px-4 transition-transform active:scale-[0.98]"
+          className="fh-focus-ring flex min-h-[46px] shrink-0 select-none items-center justify-between gap-2 rounded-2xl border border-sky-400/50 bg-gradient-to-r from-sky-500/20 via-[#112233] to-cyan-500/20 px-3 transition-transform active:scale-[0.98] sm:min-h-[48px] sm:px-4"
           style={{
             boxShadow: 'inset 0 1px 0 rgba(186,230,253,0.22)',
           }}
         >
-          <div className="flex items-center gap-2">
-            <Flame className="h-5 w-5 text-sky-300" />
-            <span className="text-sm font-black uppercase tracking-wider text-sky-100">
+          <div className="flex min-w-0 items-center gap-1.5 sm:gap-2">
+            <Flame className="h-4 w-4 shrink-0 text-sky-300 sm:h-5 sm:w-5" />
+            <span className="truncate text-xs font-black uppercase tracking-wider text-sky-100 sm:text-sm">
               + Log Hit
             </span>
           </div>
-          <div className="flex items-center gap-2 text-xs font-semibold text-[var(--fh-text-muted)]">
-            <span>Biggest Hit:</span>
-            <span className="fh-tabular rounded-lg border border-sky-400/40 bg-sky-500/15 px-2.5 py-0.5 text-base font-black text-sky-200">
+          <div className="flex shrink-0 items-center gap-1.5 text-[11px] font-semibold text-[var(--fh-text-muted)] sm:gap-2 sm:text-xs">
+            <span>Best:</span>
+            <span className="fh-tabular rounded-lg border border-sky-400/40 bg-sky-500/15 px-2 py-0.5 text-sm font-black text-sky-200 sm:px-2.5 sm:text-base">
               {activePlayer.stats.biggestHit}
             </span>
           </div>
         </button>
 
         {/* 5. Quick SFX Bar */}
-        <div className="grid shrink-0 grid-cols-4 gap-1.5" role="group" aria-label="Quick TV sound effects">
+        <div className="grid shrink-0 grid-cols-4 gap-1 sm:gap-1.5" role="group" aria-label="Quick TV sound effects">
           {QUICK_SFX.map((item) => {
             const meta = SFX_MAP[item.id];
             const cool = getSfxCooldownLeft(item.id);
@@ -668,7 +668,7 @@ export function BattleCockpit({
                 onClick={() => {
                   onTriggerSfx(item.id, { force: true });
                 }}
-                className="fh-focus-ring relative flex min-h-[42px] select-none items-center justify-center gap-1 overflow-hidden rounded-xl border px-1.5 text-[11px] font-extrabold transition-transform active:scale-95 disabled:opacity-60"
+                className="fh-focus-ring relative flex min-h-[40px] min-w-0 select-none items-center justify-center gap-1 overflow-hidden rounded-xl border px-1 text-[10px] font-extrabold transition-transform active:scale-95 disabled:opacity-60 sm:min-h-[42px] sm:px-1.5 sm:text-[11px]"
                 style={{
                   borderColor: cooling ? 'rgba(255,255,255,0.1)' : `${meta.color}66`,
                   backgroundColor: cooling ? 'rgba(14,23,34,0.6)' : `${meta.color}1e`,
@@ -676,10 +676,10 @@ export function BattleCockpit({
                 }}
               >
                 {cooling ? (
-                  <span className="fh-tabular text-[11px] font-black">{cool}s</span>
+                  <span className="fh-tabular text-[10px] font-black sm:text-[11px]">{cool}s</span>
                 ) : (
                   <>
-                    {item.icon}
+                    <span className="shrink-0">{item.icon}</span>
                     <span className="truncate">{item.label}</span>
                   </>
                 )}

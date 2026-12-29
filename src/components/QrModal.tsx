@@ -151,23 +151,23 @@ export const QrModal: React.FC<QrModalProps> = ({
       ref={dialogRef}
       aria-labelledby={titleId}
       onClose={handleNativeClose}
-      className="m-auto w-[min(92vw,29rem)] max-h-[90dvh] overflow-y-auto overscroll-contain border-0 bg-transparent p-0 text-inherit backdrop:overflow-hidden backdrop:overscroll-contain backdrop:bg-slate-950/75 backdrop:backdrop-blur-md"
+      className="m-auto max-h-[88dvh] w-[min(94vw,27rem)] border-0 bg-transparent p-0 text-inherit backdrop:bg-slate-950/75 backdrop:backdrop-blur-md"
     >
-      <div className="fh-panel relative p-6 sm:p-7">
-        <div className="relative z-10">
+      <div className="fh-panel relative overflow-hidden">
+        <div className="relative z-10 max-h-[calc(88dvh-4px)] overflow-y-auto overscroll-contain p-4 sm:p-6">
           {/* Header */}
-          <div className="flex items-start justify-between gap-4">
-            <div className="flex items-center gap-3">
-              <FrosthavenCrest className="h-10 w-10 shrink-0" />
-              <div>
+          <div className="flex items-start justify-between gap-3">
+            <div className="flex min-w-0 items-center gap-2.5 sm:gap-3">
+              <FrosthavenCrest className="h-9 w-9 shrink-0 sm:h-10 sm:w-10" />
+              <div className="min-w-0">
                 <h1
                   id={titleId}
-                  className="fh-display text-lg font-bold tracking-[0.08em] uppercase leading-tight text-[var(--fh-text-heading)]"
+                  className="fh-display text-base font-bold tracking-[0.08em] uppercase leading-tight text-[var(--fh-text-heading)] sm:text-lg"
                 >
                   Join War Room
                 </h1>
                 {scenarioTitle ? (
-                  <p className="mt-0.5 text-xs text-[var(--fh-text-muted)] truncate max-w-[16rem]">
+                  <p className="mt-0.5 truncate text-xs text-[var(--fh-text-muted)]">
                     {scenarioTitle}
                   </p>
                 ) : (
@@ -178,20 +178,20 @@ export const QrModal: React.FC<QrModalProps> = ({
               </div>
             </div>
 
-            <form method="dialog">
+            <form method="dialog" className="shrink-0">
               <button
                 type="submit"
                 aria-label="Close join dialog"
-                className="flex h-9 w-9 cursor-pointer items-center justify-center rounded-md border border-[var(--fh-border)] bg-[var(--fh-surface-2)] text-[var(--fh-text)] transition hover:border-[var(--fh-border-strong)] hover:bg-[var(--fh-accent-soft)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--fh-accent)]"
+                className="flex h-11 w-11 cursor-pointer items-center justify-center rounded-md border border-[var(--fh-border)] bg-[var(--fh-surface-2)] text-[var(--fh-text)] transition hover:border-[var(--fh-border-strong)] hover:bg-[var(--fh-accent-soft)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--fh-accent)]"
               >
-                <X className="h-4 w-4" />
+                <X className="h-5 w-5" />
               </button>
             </form>
           </div>
 
           {/* Sync Mode Badge */}
           {modeLabel && (
-            <div className="mt-4 flex justify-center">
+            <div className="mt-3 flex justify-center sm:mt-4">
               <span
                 className="inline-flex items-center gap-2 rounded-full border px-3 py-1 text-[11px] font-semibold uppercase tracking-[0.1em]"
                 style={{
@@ -222,11 +222,11 @@ export const QrModal: React.FC<QrModalProps> = ({
           )}
 
           {/* Scannable QR Code */}
-          <div className="mt-5 flex flex-col items-center">
+          <div className="mt-3.5 flex flex-col items-center sm:mt-5">
             <div
-              className="rounded-xl border bg-white p-4"
+              className="flex w-fit items-center justify-center rounded-xl border bg-white p-3 sm:p-4"
               style={{
-                boxShadow: '0 0 32px var(--fh-accent-glow, rgba(56, 189, 248, 0.22))',
+                boxShadow: '0 0 28px var(--fh-accent-glow, rgba(56, 189, 248, 0.22))',
                 borderColor: 'var(--fh-border)',
               }}
             >
@@ -237,23 +237,24 @@ export const QrModal: React.FC<QrModalProps> = ({
                 includeMargin={false}
                 bgColor="#ffffff"
                 fgColor="#07111a"
+                className="block h-auto w-full max-w-[172px] sm:max-w-[204px]"
                 title={`QR code to join room ${roomCode}`}
               />
             </div>
 
             {/* Large Tabular Room Code */}
-            <div className="mt-5 w-full rounded-lg border border-[var(--fh-border)] bg-[var(--fh-surface-2)]/80 px-4 py-3 text-center">
+            <div className="mt-3.5 w-full rounded-lg border border-[var(--fh-border)] bg-[var(--fh-surface-2)]/80 px-3 py-2.5 text-center sm:mt-5 sm:px-4 sm:py-3">
               <div className="text-[10px] font-semibold uppercase tracking-[0.22em] text-[var(--fh-text-subtle)]">
                 Room Code
               </div>
-              <div className="fh-display fh-tabular mt-1 text-3xl sm:text-4xl font-black tracking-[0.22em] text-[var(--fh-accent-2)] select-all">
+              <div className="fh-display fh-tabular mt-1 text-2xl font-black tracking-[0.16em] text-[var(--fh-accent-2)] select-all sm:text-3xl sm:tracking-[0.22em]">
                 {roomCode}
               </div>
             </div>
 
             {/* Join URL preview */}
             <p
-              className="mt-2.5 w-full truncate text-center text-[11px] text-[var(--fh-text-subtle)]"
+              className="mt-2 w-full break-all text-center text-[10px] leading-snug text-[var(--fh-text-subtle)]"
               title={joinUrl}
             >
               {joinUrl}
@@ -261,20 +262,20 @@ export const QrModal: React.FC<QrModalProps> = ({
           </div>
 
           {/* Action Buttons */}
-          <div className="mt-5 grid grid-cols-2 gap-2.5">
+          <div className="mt-3.5 grid grid-cols-2 gap-2 sm:mt-5 sm:gap-2.5">
             <button
               type="button"
               onClick={() => handleCopy('code', roomCode)}
-              className="flex cursor-pointer items-center justify-center gap-2 rounded-lg border border-[var(--fh-border)] bg-[var(--fh-surface-2)] px-3 py-2.5 text-xs font-semibold uppercase tracking-[0.08em] text-[var(--fh-text)] transition hover:border-[var(--fh-border-strong)] hover:bg-[var(--fh-surface-3)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--fh-accent)]"
+              className="flex min-h-[44px] cursor-pointer items-center justify-center gap-1.5 rounded-lg border border-[var(--fh-border)] bg-[var(--fh-surface-2)] px-2.5 py-2 text-xs font-semibold uppercase tracking-[0.06em] text-[var(--fh-text)] transition hover:border-[var(--fh-border-strong)] hover:bg-[var(--fh-surface-3)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--fh-accent)] sm:gap-2 sm:px-3 sm:tracking-[0.08em]"
             >
               {copiedTarget === 'code' ? (
                 <>
-                  <Check className="h-4 w-4 text-[var(--fh-success)]" />
+                  <Check className="h-4 w-4 shrink-0 text-[var(--fh-success)]" />
                   <span>Code Copied</span>
                 </>
               ) : (
                 <>
-                  <Copy className="h-4 w-4" />
+                  <Copy className="h-4 w-4 shrink-0" />
                   <span>Copy Code</span>
                 </>
               )}
@@ -282,18 +283,17 @@ export const QrModal: React.FC<QrModalProps> = ({
 
             <button
               type="button"
-              autoFocus
               onClick={() => handleCopy('link', joinUrl)}
-              className="flex cursor-pointer items-center justify-center gap-2 rounded-lg border border-[var(--fh-border-strong)] bg-[var(--fh-accent-soft)] px-3 py-2.5 text-xs font-semibold uppercase tracking-[0.08em] text-[var(--fh-accent-2)] transition hover:brightness-110 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--fh-accent)]"
+              className="flex min-h-[44px] cursor-pointer items-center justify-center gap-1.5 rounded-lg border border-[var(--fh-border-strong)] bg-[var(--fh-accent-soft)] px-2.5 py-2 text-xs font-semibold uppercase tracking-[0.06em] text-[var(--fh-accent-2)] transition hover:brightness-110 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--fh-accent)] sm:gap-2 sm:px-3 sm:tracking-[0.08em]"
             >
               {copiedTarget === 'link' ? (
                 <>
-                  <Check className="h-4 w-4 text-[var(--fh-success)]" />
+                  <Check className="h-4 w-4 shrink-0 text-[var(--fh-success)]" />
                   <span>Link Copied</span>
                 </>
               ) : (
                 <>
-                  <Link2 className="h-4 w-4" />
+                  <Link2 className="h-4 w-4 shrink-0" />
                   <span>Copy Join Link</span>
                 </>
               )}
@@ -308,9 +308,9 @@ export const QrModal: React.FC<QrModalProps> = ({
                 dialogRef.current?.close();
                 onOpenPhoneHere();
               }}
-              className="mt-2.5 flex w-full cursor-pointer items-center justify-center gap-2 rounded-lg border border-[var(--fh-border)] bg-[var(--fh-surface-2)]/70 px-4 py-2.5 text-xs font-semibold uppercase tracking-[0.1em] text-[var(--fh-text)] transition hover:border-[var(--fh-border-strong)] hover:bg-[var(--fh-surface-3)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--fh-accent)]"
+              className="mt-2 flex min-h-[44px] w-full cursor-pointer items-center justify-center gap-2 rounded-lg border border-[var(--fh-border)] bg-[var(--fh-surface-2)]/70 px-4 py-2 text-xs font-semibold uppercase tracking-[0.1em] text-[var(--fh-text)] transition hover:border-[var(--fh-border-strong)] hover:bg-[var(--fh-surface-3)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--fh-accent)] sm:mt-2.5"
             >
-              <Smartphone className="h-4 w-4 text-[var(--fh-accent-2)]" />
+              <Smartphone className="h-4 w-4 shrink-0 text-[var(--fh-accent-2)]" />
               <span>Open Phone Controller Here</span>
             </button>
           )}
