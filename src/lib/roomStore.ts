@@ -1,5 +1,6 @@
 import {
   collection,
+  deleteDoc,
   doc,
   getDoc,
   getDocs,
@@ -7,6 +8,7 @@ import {
   onSnapshot,
   query,
   runTransaction,
+  setDoc,
   writeBatch,
   type Unsubscribe,
 } from 'firebase/firestore';
@@ -365,12 +367,13 @@ function clampRoomBounds(room: RoomState, minUpdatedAt = 0): RoomState {
   }
 
   const now = Math.max(minUpdatedAt, Math.floor(Date.now()));
+  const MAX_CLOCK_SKEW_MS = 86400000;
   const sd = room.showdown ?? { kind: 'none' as const, startedAt: now };
   const clampedShowdown: RoomState['showdown'] = {
     kind: sd.kind,
-    startedAt: clampInt(sd.startedAt, 0, now + 60000, now),
+    startedAt: clampInt(sd.startedAt, 0, now + MAX_CLOCK_SKEW_MS, now),
     ...(sd.countdownEndAt !== undefined
-      ? { countdownEndAt: clampInt(sd.countdownEndAt, 0, now + 3600000, now) }
+      ? { countdownEndAt: clampInt(sd.countdownEndAt, 0, now + MAX_CLOCK_SKEW_MS, now) }
       : {}),
     ...(sd.winnerTitle !== undefined
       ? { winnerTitle: clampStr(sd.winnerTitle, 80) }
@@ -390,7 +393,7 @@ function clampRoomBounds(room: RoomState, minUpdatedAt = 0): RoomState {
           id: sfxIdStr,
           sfxId: room.lastSfx.sfxId,
           triggeredBy: clampStr(room.lastSfx.triggeredBy, 60),
-          at: clampInt(room.lastSfx.at, 0, now + 60000, now),
+          at: clampInt(room.lastSfx.at, 0, now + MAX_CLOCK_SKEW_MS, now),
         }
       : null;
 
@@ -635,11 +638,23 @@ function toSafeError(err: unknown): Error {
   return err instanceof Error ? err : new Error(String(err));
 }
 
+function hasFirebaseErrorCode(err: unknown): boolean {
+  return (
+    Boolean(err) &&
+    typeof err === 'object' &&
+    typeof (err as { code?: unknown }).code === 'string' &&
+    (err as { code: string }).code.length > 0
+  );
+}
+
 function captureFirestoreError(
   err: unknown,
   op: OperationType,
   path: string
 ): Error {
+  if (!hasFirebaseErrorCode(err)) {
+    return toSafeError(err);
+  }
   try {
     handleFirestoreError(err, op, path);
   } catch (wrapped) {
@@ -679,6 +694,37 @@ async function fetchCloudRoom(code: string): Promise<RoomState | null> {
   }
 
   return assembleRoom(root, subs);
+}
+
+async function commitSubcollectionsBatch(
+  code: string,
+  room: RoomState,
+  bannedUids: string[]
+): Promise<void> {
+  if (!firestoreDb) return;
+  const db = firestoreDb;
+  const { subs } = splitRoom(room, bannedUids);
+  const ops: { subName: SubcollectionName; docId: string; data: unknown }[] = [];
+
+  for (const name of SUBCOLLECTION_NAMES) {
+    const map = subs[name] as Map<string, unknown>;
+    map.forEach((val, id) => {
+      ops.push({ subName: name, docId: id, data: val });
+    });
+  }
+
+  const MAX_BATCH_OPS = 440;
+  for (let i = 0; i < ops.length; i += MAX_BATCH_OPS) {
+    const batch = writeBatch(db);
+    const slice = ops.slice(i, i + MAX_BATCH_OPS);
+    for (const op of slice) {
+      batch.set(
+        doc(db, 'rooms', code, op.subName, op.docId),
+        op.data as Record<string, unknown>
+      );
+    }
+    await batch.commit();
+  }
 }
 
 async function commitRoomDiffBatch(
@@ -916,39 +962,62 @@ export async function createOrOpenRoom(
     const path = `rooms/${code}`;
     const ref = doc(db, 'rooms', code);
 
+    let existingSnap;
     try {
-      const existingSnap = await getDoc(ref);
-      if (existingSnap.exists()) {
-        const existingRoot = existingSnap.data() as RoomRootDoc;
-        if (!existingRoot.memberUids.includes(authUid)) {
-          await joinRoom(code, authUid, false);
-        }
-        const full = await fetchCloudRoom(code);
-        if (!full) {
-          throw new Error(`Room ${code} could not be loaded after opening.`);
-        }
-        cloudRoomCache.set(code, full);
-        saveRecentRoom(code, full.scenarioTitle, 'cloud');
-        return { room: full, mode: 'cloud', created: false };
-      }
-
-      const fresh = stripUndefined(
-        clampRoomBounds({
-          ...createDefaultRoom(code, authUid),
-          hostUid: authUid,
-          memberUids: [authUid],
-          version: 1,
-          updatedAt: Math.floor(Date.now()),
-        })
-      );
-      await commitRoomDiffBatch(code, null, fresh, []);
-      cloudRoomCache.set(code, fresh);
-      cloudBannedUidsCache.set(code, []);
-      saveRecentRoom(code, fresh.scenarioTitle, 'cloud');
-      return { room: fresh, mode: 'cloud', created: true };
+      existingSnap = await getDoc(ref);
     } catch (err) {
-      throw captureFirestoreError(err, OperationType.WRITE, path);
+      throw captureFirestoreError(err, OperationType.GET, path);
     }
+
+    if (existingSnap.exists()) {
+      const existingRoot = existingSnap.data() as RoomRootDoc;
+      if (!existingRoot.memberUids.includes(authUid)) {
+        await joinRoom(code, authUid, false);
+      }
+      let full: RoomState | null;
+      try {
+        full = await fetchCloudRoom(code);
+      } catch (err) {
+        throw captureFirestoreError(err, OperationType.GET, path);
+      }
+      if (!full) {
+        throw new Error(`Room ${code} could not be loaded after opening.`);
+      }
+      cloudRoomCache.set(code, full);
+      saveRecentRoom(code, full.scenarioTitle, 'cloud');
+      return { room: full, mode: 'cloud', created: false };
+    }
+
+    const fresh = stripUndefined(
+      clampRoomBounds({
+        ...createDefaultRoom(code, authUid),
+        hostUid: authUid,
+        memberUids: [authUid],
+        version: 1,
+        updatedAt: Math.floor(Date.now()),
+      })
+    );
+    const { root: rootDoc } = splitRoom(fresh, []);
+
+    try {
+      await setDoc(ref, rootDoc);
+    } catch (err) {
+      throw captureFirestoreError(err, OperationType.CREATE, path);
+    }
+
+    try {
+      await commitSubcollectionsBatch(code, fresh, []);
+    } catch (err) {
+      await deleteDoc(ref).catch(() => {
+        /* best-effort rollback to avoid orphaned empty room */
+      });
+      throw captureFirestoreError(err, OperationType.CREATE, `${path}/subcollections`);
+    }
+
+    cloudRoomCache.set(code, fresh);
+    cloudBannedUidsCache.set(code, []);
+    saveRecentRoom(code, fresh.scenarioTitle, 'cloud');
+    return { room: fresh, mode: 'cloud', created: true };
   }
 
   // Local Live-Sync mode.

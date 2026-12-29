@@ -6,7 +6,7 @@ rules_version = '2';
 //     - hostUid: string (required, immutable, creator UID, 1..128 chars)
 //     - memberUids: list<string> (required, unique UIDs, 1..16 entries, contains hostUid)
 //     - bannedUids: list<string> (required, unique UIDs, <= 64 entries, [] on create)
-//     - updatedAt: int (required, monotonic, 0..request.time + 60s)
+//     - updatedAt: int (required, monotonic, 0..request.time + 24h)
 //     - version: int (required, == 1 on create, strictly +1 on member update)
 //     - theme: 'glacial' | 'hearth' | 'cartography' | 'nightfall'
 //     - tvMode: 'combat' | 'boss' | 'outpost' | 'cinema' | 'showdown'
@@ -19,18 +19,18 @@ rules_version = '2';
 //     - initiativePhase: 'hidden' | 'countdown' | 'revealed'
 //     - outpost: map { lumber, metal, hide, gold, herbs, morale(-10..99), prosperity, inspiration, soldiers, guards, defense, week, season }
 //     - votePhase: 'closed' | 'open' | 'revealed'
-//     - lastSfx: null | map { id(1..64), sfxId, triggeredBy, at(int <= now+60s) }
-//     - showdown: map { kind, startedAt(int <= now+60s), optional countdownEndAt(int <= now+1h), winnerTitle(<=80), winnerName(<=160), failName(<=80) }
+//     - lastSfx: null | map { id(1..64), sfxId, triggeredBy, at(int <= now+24h) }
+//     - showdown: map { kind, startedAt(int <= now+24h), optional countdownEndAt(int <= now+24h), winnerTitle(<=80), winnerName(<=160), failName(<=80) }
 //     - audio: map { muted, masterVolume, sfxVolume, ambientVolumes, sfxCooldownSec }
 //
 //   Subcollections under /rooms/{roomCode}/ (every field strictly validated):
 //     - players/{playerId}: id, optional uid (must be member), name, classTitle, color, iconId, stats(7 ints), badges(<=20 unique enum), betPoints(int)
 //     - initiatives/{ownerId}: ownerId, kind, label, color, value(null | 0..99 int), locked(bool)
 //     - bosses/{bossId}: id, name, rank, hp(0..maxHp int), maxHp(1..9999 int), shield(int), retaliate(int), conditions(<=12 unique enum), initiative(null | 0..99 int), color, optional standee
-//     - bets/{betId}: id, category, bettorId, pick, pickLabel, status, points(int), createdAt(int <= now+60s, immutable on update)
-//     - votes/{voterId}: voterId, mvpPlayerId, failPlayerId, submittedAt(int <= now+60s)
+//     - bets/{betId}: id, category, bettorId, pick, pickLabel, status, points(int), createdAt(int <= now+24h, immutable on update)
+//     - votes/{voterId}: voterId, mvpPlayerId, failPlayerId, submittedAt(int <= now+24h)
 //     - history/{entryId}: id, scenarioNumber(int), name, outcome, rounds(int), mvpName, optional failName, totalLoot(int), notes, dateIso
-//     - toasts/{toastId}: id, kind, title, subtitle, optional color, at(int <= now+60s)
+//     - toasts/{toastId}: id, kind, title, subtitle, optional color, at(int <= now+24h)
 //
 // Access Matrix:
 //   /rooms/{roomCode}
@@ -44,8 +44,7 @@ rules_version = '2';
 //         (d) self-leave: non-host member removes only their own UID; bannedUids unchanged; only memberUids & updatedAt change
 //     - delete: room host only (request.auth.uid == resource.data.hostUid)
 //   /rooms/{roomCode}/<subcollection>/{docId}
-//     - get, list, delete: room members only (verified against root doc memberUids)
-//     - create, update: room members only (verified via getAfter so atomic room creation batches succeed) + strict isValidX
+//     - get, list, create, update, delete: room members only (verified via exists/get on root doc; root is created before subcollections) + strict isValidX
 //
 // Prototype Trade-off Note:
 //   By design for a cooperative tabletop party room, any signed-in user who possesses
@@ -84,13 +83,6 @@ service cloud.firestore {
         && isValidRoomCode(roomCode)
         && exists(/databases/$(database)/documents/rooms/$(roomCode))
         && request.auth.uid in get(/databases/$(database)/documents/rooms/$(roomCode)).data.memberUids;
-    }
-
-    function isRoomMemberAfter(roomCode) {
-      return isSignedIn()
-        && isValidRoomCode(roomCode)
-        && existsAfter(/databases/$(database)/documents/rooms/$(roomCode))
-        && request.auth.uid in getAfter(/databases/$(database)/documents/rooms/$(roomCode)).data.memberUids;
     }
 
     function isElementState(val) {
@@ -160,7 +152,7 @@ service cloud.firestore {
             'exhaust_bell', 'boss_roar', 'level_anvil', 'victory_fanfare'
           ]
           && sfx.triggeredBy is string && sfx.triggeredBy.size() <= 60
-          && sfx.at is int && sfx.at >= 0 && sfx.at <= request.time.toMillis() + 60000
+          && sfx.at is int && sfx.at >= 0 && sfx.at <= request.time.toMillis() + 86400000
         );
     }
 
@@ -172,8 +164,8 @@ service cloud.firestore {
           'none', 'initiative_countdown', 'initiative_reveal',
           'bet_reveal', 'mvp_reveal', 'scenario_complete'
         ]
-        && sd.startedAt is int && sd.startedAt >= 0 && sd.startedAt <= request.time.toMillis() + 60000
-        && (!('countdownEndAt' in sd) || (sd.countdownEndAt is int && sd.countdownEndAt >= 0 && sd.countdownEndAt <= request.time.toMillis() + 3600000))
+        && sd.startedAt is int && sd.startedAt >= 0 && sd.startedAt <= request.time.toMillis() + 86400000
+        && (!('countdownEndAt' in sd) || (sd.countdownEndAt is int && sd.countdownEndAt >= 0 && sd.countdownEndAt <= request.time.toMillis() + 86400000))
         && (!('winnerTitle' in sd) || (sd.winnerTitle is string && sd.winnerTitle.size() <= 80))
         && (!('winnerName' in sd) || (sd.winnerName is string && sd.winnerName.size() <= 160))
         && (!('failName' in sd) || (sd.failName is string && sd.failName.size() <= 80));
@@ -229,7 +221,7 @@ service cloud.firestore {
         && data.bannedUids is list
         && data.bannedUids.size() <= 64
         && data.bannedUids.size() == data.bannedUids.toSet().size()
-        && data.updatedAt is int && data.updatedAt >= 0 && data.updatedAt <= request.time.toMillis() + 60000
+        && data.updatedAt is int && data.updatedAt >= 0 && data.updatedAt <= request.time.toMillis() + 86400000
         && data.version is int && data.version >= 1 && data.version <= 100000000
         && data.theme is string && data.theme in ['glacial', 'hearth', 'cartography', 'nightfall']
         && data.tvMode is string && data.tvMode in ['combat', 'boss', 'outpost', 'cinema', 'showdown']
@@ -272,7 +264,7 @@ service cloud.firestore {
             data.uid is string
             && data.uid.size() >= 1
             && data.uid.size() <= 128
-            && data.uid in getAfter(/databases/$(database)/documents/rooms/$(roomCode)).data.memberUids
+            && data.uid in get(/databases/$(database)/documents/rooms/$(roomCode)).data.memberUids
           )
         )
         && data.name is string && data.name.size() <= 60
@@ -338,7 +330,7 @@ service cloud.firestore {
         && data.pickLabel is string && data.pickLabel.size() <= 80
         && data.status is string && data.status in ['open', 'won', 'lost']
         && data.points is int && data.points >= 0 && data.points <= 999
-        && data.createdAt is int && data.createdAt >= 0 && data.createdAt <= request.time.toMillis() + 60000;
+        && data.createdAt is int && data.createdAt >= 0 && data.createdAt <= request.time.toMillis() + 86400000;
     }
 
     function isValidVote(data, voterId) {
@@ -348,7 +340,7 @@ service cloud.firestore {
         && data.voterId == voterId
         && data.mvpPlayerId is string && data.mvpPlayerId.size() >= 1 && data.mvpPlayerId.size() <= 64
         && data.failPlayerId is string && data.failPlayerId.size() >= 1 && data.failPlayerId.size() <= 64
-        && data.submittedAt is int && data.submittedAt >= 0 && data.submittedAt <= request.time.toMillis() + 60000;
+        && data.submittedAt is int && data.submittedAt >= 0 && data.submittedAt <= request.time.toMillis() + 86400000;
     }
 
     function isValidHistoryEntry(data, entryId) {
@@ -376,7 +368,7 @@ service cloud.firestore {
         && data.title is string && data.title.size() <= 100
         && data.subtitle is string && data.subtitle.size() <= 180
         && (!('color' in data) || (data.color is string && data.color.size() <= 32))
-        && data.at is int && data.at >= 0 && data.at <= request.time.toMillis() + 60000;
+        && data.at is int && data.at >= 0 && data.at <= request.time.toMillis() + 86400000;
     }
 
     match /rooms/{roomCode} {
@@ -447,26 +439,26 @@ service cloud.firestore {
 
       match /players/{playerId} {
         allow get, list: if isRoomMember(roomCode);
-        allow create, update: if isRoomMemberAfter(roomCode) && isValidPlayer(request.resource.data, playerId, roomCode);
+        allow create, update: if isRoomMember(roomCode) && isValidPlayer(request.resource.data, playerId, roomCode);
         allow delete: if isRoomMember(roomCode);
       }
 
       match /initiatives/{ownerId} {
         allow get, list: if isRoomMember(roomCode);
-        allow create, update: if isRoomMemberAfter(roomCode) && isValidInitiative(request.resource.data, ownerId);
+        allow create, update: if isRoomMember(roomCode) && isValidInitiative(request.resource.data, ownerId);
         allow delete: if isRoomMember(roomCode);
       }
 
       match /bosses/{bossId} {
         allow get, list: if isRoomMember(roomCode);
-        allow create, update: if isRoomMemberAfter(roomCode) && isValidBoss(request.resource.data, bossId);
+        allow create, update: if isRoomMember(roomCode) && isValidBoss(request.resource.data, bossId);
         allow delete: if isRoomMember(roomCode);
       }
 
       match /bets/{betId} {
         allow get, list: if isRoomMember(roomCode);
-        allow create: if isRoomMemberAfter(roomCode) && isValidBet(request.resource.data, betId);
-        allow update: if isRoomMemberAfter(roomCode)
+        allow create: if isRoomMember(roomCode) && isValidBet(request.resource.data, betId);
+        allow update: if isRoomMember(roomCode)
           && isValidBet(request.resource.data, betId)
           && request.resource.data.createdAt == resource.data.createdAt;
         allow delete: if isRoomMember(roomCode);
@@ -474,19 +466,19 @@ service cloud.firestore {
 
       match /votes/{voterId} {
         allow get, list: if isRoomMember(roomCode);
-        allow create, update: if isRoomMemberAfter(roomCode) && isValidVote(request.resource.data, voterId);
+        allow create, update: if isRoomMember(roomCode) && isValidVote(request.resource.data, voterId);
         allow delete: if isRoomMember(roomCode);
       }
 
       match /history/{entryId} {
         allow get, list: if isRoomMember(roomCode);
-        allow create, update: if isRoomMemberAfter(roomCode) && isValidHistoryEntry(request.resource.data, entryId);
+        allow create, update: if isRoomMember(roomCode) && isValidHistoryEntry(request.resource.data, entryId);
         allow delete: if isRoomMember(roomCode);
       }
 
       match /toasts/{toastId} {
         allow get, list: if isRoomMember(roomCode);
-        allow create, update: if isRoomMemberAfter(roomCode) && isValidToast(request.resource.data, toastId);
+        allow create, update: if isRoomMember(roomCode) && isValidToast(request.resource.data, toastId);
         allow delete: if isRoomMember(roomCode);
       }
     }

@@ -1,14 +1,18 @@
-import React, { useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import type { User } from 'firebase/auth';
 import {
   AlertTriangle,
   ArrowRight,
+  Check,
+  ChevronDown,
   Clock,
   Cloud,
+  Copy,
   LogIn,
   LogOut,
   Monitor,
   Plus,
+  RefreshCw,
   Smartphone,
   Trash2,
   Upload,
@@ -22,6 +26,205 @@ import { normalizeRoomCode, type RecentRoom } from '../lib/roomStore';
 import { AtmosphereCanvas } from './AtmosphereCanvas';
 import { FrosthavenCrest } from './Icons';
 
+export interface AppErrorDisplay {
+  title: string;
+  message: string;
+  hint?: string;
+  details?: string;
+  code?: string;
+  path?: string;
+  isPermissionDenied?: boolean;
+}
+
+export interface ErrorAlertCardProps {
+  error: AppErrorDisplay;
+  onDismiss: () => void;
+  showLocalSyncAction?: boolean;
+  onUseLocal?: () => void;
+  onRetry?: () => void;
+  className?: string;
+}
+
+async function copyErrorDetails(text: string): Promise<boolean> {
+  try {
+    if (navigator.clipboard && window.isSecureContext) {
+      await navigator.clipboard.writeText(text);
+      return true;
+    }
+  } catch {
+    // Fall back to legacy execCommand copy below
+  }
+  try {
+    const textarea = document.createElement('textarea');
+    textarea.value = text;
+    textarea.setAttribute('readonly', '');
+    textarea.style.position = 'fixed';
+    textarea.style.opacity = '0';
+    textarea.style.pointerEvents = 'none';
+    document.body.appendChild(textarea);
+    textarea.focus();
+    textarea.select();
+    const ok = document.execCommand('copy');
+    document.body.removeChild(textarea);
+    return ok;
+  } catch {
+    return false;
+  }
+}
+
+export const ErrorAlertCard: React.FC<ErrorAlertCardProps> = ({
+  error,
+  onDismiss,
+  showLocalSyncAction = false,
+  onUseLocal,
+  onRetry,
+  className = '',
+}) => {
+  const [copied, setCopied] = useState(false);
+  const copyTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    setCopied(false);
+  }, [error]);
+
+  useEffect(() => {
+    return () => {
+      if (copyTimerRef.current !== null) {
+        window.clearTimeout(copyTimerRef.current);
+      }
+    };
+  }, []);
+
+  const handleCopy = useCallback(async () => {
+    if (!error.details) return;
+    const ok = await copyErrorDetails(error.details);
+    if (!ok) return;
+    setCopied(true);
+    if (copyTimerRef.current !== null) {
+      window.clearTimeout(copyTimerRef.current);
+    }
+    copyTimerRef.current = window.setTimeout(() => {
+      setCopied(false);
+      copyTimerRef.current = null;
+    }, 2000);
+  }, [error.details]);
+
+  return (
+    <div
+      role="alert"
+      className={`fh-panel-sm p-4 text-sm text-[var(--fh-text)] backdrop-blur-md ${className}`}
+      style={{
+        borderColor: 'color-mix(in srgb, var(--fh-danger) 58%, var(--fh-border))',
+        boxShadow:
+          'inset 3px 0 0 var(--fh-danger), inset 0 1px 0 var(--fh-bevel-top), 0 14px 32px rgba(0,0,0,0.34)',
+      }}
+    >
+      <div className="relative z-10 flex items-start justify-between gap-3">
+        <div className="flex min-w-0 flex-1 items-start gap-3">
+          <div
+            className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border"
+            style={{
+              backgroundColor: 'color-mix(in srgb, var(--fh-danger) 14%, var(--fh-surface))',
+              borderColor: 'color-mix(in srgb, var(--fh-danger) 42%, transparent)',
+              color: 'var(--fh-danger)',
+            }}
+          >
+            <AlertTriangle className="h-4 w-4" />
+          </div>
+
+          <div className="min-w-0 flex-1">
+            <h3 className="text-sm font-bold leading-snug text-[var(--fh-text-heading)]">
+              {error.title}
+            </h3>
+            <p className="mt-1 break-words text-xs leading-relaxed text-[var(--fh-text)] sm:text-[13px]">
+              {error.message}
+            </p>
+            {error.hint && (
+              <p className="mt-1.5 text-xs leading-relaxed text-[var(--fh-text-muted)]">
+                {error.hint}
+              </p>
+            )}
+
+            {/* Action row */}
+            {(error.details || (showLocalSyncAction && onUseLocal) || onRetry) && (
+              <div className="mt-3 flex flex-wrap items-center gap-2">
+                {showLocalSyncAction && onUseLocal && (
+                  <button
+                    type="button"
+                    onClick={onUseLocal}
+                    className="fh-focus-ring inline-flex cursor-pointer items-center gap-1.5 rounded-md bg-[var(--fh-accent)] px-3 py-1.5 text-xs font-bold text-[var(--fh-accent-ink)] shadow-[0_0_12px_var(--fh-accent-glow)] transition hover:brightness-110"
+                  >
+                    <Wifi className="h-3.5 w-3.5" />
+                    Use Local Sync
+                  </button>
+                )}
+
+                {onRetry && (
+                  <button
+                    type="button"
+                    onClick={onRetry}
+                    className="fh-focus-ring inline-flex cursor-pointer items-center gap-1.5 rounded-md border border-[var(--fh-border-strong)] bg-[var(--fh-surface-2)]/85 px-3 py-1.5 text-xs font-semibold text-[var(--fh-text-heading)] transition hover:bg-[var(--fh-accent-soft)]"
+                  >
+                    <RefreshCw className="h-3.5 w-3.5" />
+                    Retry
+                  </button>
+                )}
+
+                {error.details && (
+                  <button
+                    type="button"
+                    onClick={handleCopy}
+                    className="fh-focus-ring inline-flex cursor-pointer items-center gap-1.5 rounded-md border border-[var(--fh-border)] bg-[var(--fh-surface-2)]/80 px-3 py-1.5 text-xs font-medium text-[var(--fh-text-heading)] transition hover:border-[var(--fh-border-strong)]"
+                  >
+                    {copied ? (
+                      <>
+                        <Check className="h-3.5 w-3.5 text-[var(--fh-success)]" />
+                        <span>Copied!</span>
+                      </>
+                    ) : (
+                      <>
+                        <Copy className="h-3.5 w-3.5 text-[var(--fh-text-muted)]" />
+                        <span>Copy details</span>
+                      </>
+                    )}
+                  </button>
+                )}
+              </div>
+            )}
+
+            {/* Collapsible technical details */}
+            {error.details && (
+              <details className="group mt-3">
+                <summary className="fh-focus-ring inline-flex cursor-pointer list-none items-center gap-1 rounded py-0.5 text-[11px] font-semibold uppercase tracking-[0.12em] text-[var(--fh-text-muted)] transition hover:text-[var(--fh-text-heading)] [&::-webkit-details-marker]:hidden">
+                  <ChevronDown className="h-3.5 w-3.5 transition-transform group-open:rotate-180" />
+                  <span>Technical details</span>
+                </summary>
+                <pre
+                  className="fh-scroll mt-2 max-h-40 overflow-auto rounded-md border border-[var(--fh-border)] p-2.5 font-mono text-[11px] leading-relaxed text-[var(--fh-text)]"
+                  style={{
+                    backgroundColor: 'color-mix(in srgb, var(--fh-bg) 88%, var(--fh-surface))',
+                  }}
+                >
+                  {error.details}
+                </pre>
+              </details>
+            )}
+          </div>
+        </div>
+
+        <button
+          type="button"
+          onClick={onDismiss}
+          aria-label="Dismiss error"
+          className="fh-focus-ring shrink-0 cursor-pointer rounded-md p-1.5 text-[var(--fh-text-muted)] transition hover:bg-white/10 hover:text-[var(--fh-text-heading)]"
+        >
+          <X className="h-4 w-4" />
+        </button>
+      </div>
+    </div>
+  );
+};
+
 export interface LobbyProps {
   lobbyTheme: TVThemeId;
   onSelectTheme: (theme: TVThemeId) => void;
@@ -33,8 +236,9 @@ export interface LobbyProps {
   onSignOut: () => Promise<void>;
   recentRooms: RecentRoom[];
   busyAction: string | null;
-  errorMessage: string | null;
+  errorState: AppErrorDisplay | null;
   onDismissError: () => void;
+  onRetryError?: () => void;
   onCreateRoom: (role: 'tv' | 'phone') => Promise<void>;
   onJoinRoom: (roomCode: string, role: 'tv' | 'phone') => Promise<void>;
   onImportJson: (jsonText: string, role: 'tv' | 'phone') => Promise<void>;
@@ -65,8 +269,9 @@ export const Lobby: React.FC<LobbyProps> = ({
   onSignOut,
   recentRooms,
   busyAction,
-  errorMessage,
+  errorState,
   onDismissError,
+  onRetryError,
   onCreateRoom,
   onJoinRoom,
   onImportJson,
@@ -179,24 +384,18 @@ export const Lobby: React.FC<LobbyProps> = ({
           </section>
 
           {/* Non-blocking error banner */}
-          {errorMessage && (
-            <div
-              role="alert"
-              className="fh-panel-sm mb-5 flex items-start justify-between gap-3 border-[var(--fh-danger)]/50 bg-[var(--fh-danger)]/10 p-3.5 text-sm text-[var(--fh-text-heading)]"
-            >
-              <div className="relative z-10 flex items-start gap-2.5">
-                <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-[var(--fh-danger)]" />
-                <p className="break-words text-xs leading-relaxed sm:text-sm">{errorMessage}</p>
-              </div>
-              <button
-                type="button"
-                onClick={onDismissError}
-                aria-label="Dismiss error"
-                className="fh-focus-ring relative z-10 rounded p-1 text-[var(--fh-text-muted)] hover:text-[var(--fh-text-heading)]"
-              >
-                <X className="h-4 w-4" />
-              </button>
-            </div>
+          {errorState && (
+            <ErrorAlertCard
+              error={errorState}
+              onDismiss={onDismissError}
+              showLocalSyncAction={isFirebaseConfigured && !preferLocal}
+              onUseLocal={() => {
+                onDismissError();
+                onTogglePreferLocal(true);
+              }}
+              onRetry={onRetryError}
+              className="mb-5"
+            />
           )}
 
           {/* Sync Mode Indicator Card */}

@@ -1,14 +1,12 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { User } from 'firebase/auth';
 import {
-  AlertTriangle,
   ArrowLeft,
   Cloud,
   LogIn,
   Plus,
   RefreshCw,
   Wifi,
-  X,
 } from 'lucide-react';
 import type {
   InitiativeEntry,
@@ -44,7 +42,7 @@ import {
 } from './lib/roomStore';
 import { AtmosphereCanvas } from './components/AtmosphereCanvas';
 import { FrosthavenCrest } from './components/Icons';
-import { Lobby } from './components/Lobby';
+import { ErrorAlertCard, Lobby, type AppErrorDisplay } from './components/Lobby';
 import { PhoneView } from './components/phone/PhoneView';
 import { QrModal } from './components/QrModal';
 import { RosterEditor } from './components/RosterEditor';
@@ -122,21 +120,148 @@ function getOrCreateLocalUid(): string {
   return generated;
 }
 
-function parseErrorDisplay(err: unknown): { message: string; details?: string } {
+type ExtendedFirestoreErrorInfo = FirestoreErrorInfo & {
+  code?: string;
+  projectId?: string;
+  databaseId?: string;
+  clientIso?: string;
+};
+
+function extractRoomCodeFromPath(path: string | null | undefined): string | undefined {
+  if (!path) return undefined;
+  const match = path.match(/(?:^|\/)rooms\/([^/]+)/i);
+  return match?.[1] ? match[1].toUpperCase() : undefined;
+}
+
+function describeOperation(operationType: string, path: string | null | undefined): string {
+  const isSubcollections = Boolean(path && path.includes('/subcollections'));
+  switch (operationType) {
+    case 'get':
+    case 'list':
+      return 'Reading room';
+    case 'create':
+      return isSubcollections ? 'Setting up room data' : 'Creating room';
+    case 'write':
+      return 'Saving room';
+    case 'update':
+      return 'Updating room data';
+    case 'delete':
+      return 'Removing room data';
+    default:
+      return 'Syncing room';
+  }
+}
+
+function parseErrorDisplay(err: unknown): AppErrorDisplay {
   const raw = err instanceof Error ? err.message : String(err);
+
   if (raw.startsWith('{') && raw.includes('"operationType"')) {
     try {
-      const info = JSON.parse(raw) as FirestoreErrorInfo;
-      const summary = `Cloud sync denied (${info.operationType}${info.path ? ` on ${info.path}` : ''}): ${info.error}`;
+      const info = JSON.parse(raw) as ExtendedFirestoreErrorInfo;
+      const code = typeof info.code === 'string' && info.code.trim() ? info.code.trim() : undefined;
+      const path = typeof info.path === 'string' && info.path.trim() ? info.path.trim() : undefined;
+      const roomCode = extractRoomCodeFromPath(path);
+      const stepLabel = describeOperation(info.operationType, path);
+      const errText = info.error || 'Unknown cloud error';
+      const lowerText = `${code ?? ''} ${errText}`.toLowerCase();
+
+      const detailsPayload: Record<string, unknown> = {
+        ...(code ? { code } : {}),
+        operationType: info.operationType,
+        ...(path ? { path } : {}),
+        ...(info.projectId ? { projectId: info.projectId } : {}),
+        ...(info.databaseId ? { databaseId: info.databaseId } : {}),
+        ...(info.authInfo?.userId ? { userId: info.authInfo.userId } : {}),
+        ...(info.clientIso ? { clientIso: info.clientIso } : {}),
+        error: errText,
+      };
+      const details = JSON.stringify(detailsPayload, null, 2);
+
+      if (
+        code === 'permission-denied' ||
+        lowerText.includes('missing or insufficient permissions') ||
+        lowerText.includes('permission denied')
+      ) {
+        const isRead = info.operationType === 'get' || info.operationType === 'list';
+        return {
+          title: roomCode
+            ? isRead
+              ? `Couldn't open room ${roomCode}`
+              : `Couldn't save room ${roomCode}`
+            : 'Cloud Sync access denied',
+          message: `${stepLabel}${roomCode ? ` (${roomCode})` : ''} was denied by Cloud Sync permissions.`,
+          hint: 'Make sure you are signed in with Google and that your device date & time are set automatically, then retry — or switch to Local Live-Sync so your group can keep playing right away.',
+          details,
+          code,
+          path,
+          isPermissionDenied: true,
+        };
+      }
+
+      if (code === 'unauthenticated' || lowerText.includes('unauthenticated')) {
+        return {
+          title: 'Sign in required',
+          message: `Your Google session needs to be refreshed before ${stepLabel.toLowerCase()}.`,
+          hint: 'Sign in with Google again to reconnect Cloud Sync, or switch to Local Live-Sync.',
+          details,
+          code,
+          path,
+        };
+      }
+
+      if (
+        code === 'unavailable' ||
+        lowerText.includes('offline') ||
+        lowerText.includes('network') ||
+        lowerText.includes('failed to fetch')
+      ) {
+        return {
+          title: 'Cloud Sync is temporarily unreachable',
+          message: `${stepLabel}${roomCode ? ` (${roomCode})` : ''} couldn't reach Firebase right now.`,
+          hint: 'Check your internet connection and retry, or switch to Local Live-Sync in this browser.',
+          details,
+          code,
+          path,
+        };
+      }
+
       return {
-        message: summary,
-        details: JSON.stringify(info, null, 2),
+        title: roomCode ? `Cloud Sync issue (${roomCode})` : 'Cloud Sync issue',
+        message: `${stepLabel} failed: ${errText}`,
+        hint: 'Try again in a moment, or switch to Local Live-Sync to keep playing.',
+        details,
+        code,
+        path,
       };
     } catch {
-      return { message: raw };
+      return {
+        title: 'Something went wrong',
+        message: raw,
+      };
     }
   }
-  return { message: raw };
+
+  const lowerRaw = raw.toLowerCase();
+  if (lowerRaw.includes('offline') || lowerRaw.includes('network') || lowerRaw.includes('failed to fetch')) {
+    return {
+      title: 'Connection issue',
+      message: raw,
+      hint: 'Check your internet connection and try again, or switch to Local Live-Sync.',
+      details: raw,
+    };
+  }
+  if (lowerRaw.includes('not signed in') || lowerRaw.includes('unauthenticated')) {
+    return {
+      title: 'Sign in required',
+      message: raw,
+      hint: 'Sign in with Google again to continue in Cloud Sync, or switch to Local Live-Sync.',
+      details: raw,
+    };
+  }
+  return {
+    title: 'Action could not be completed',
+    message: raw,
+  };
 }
 
 export function App(): React.ReactElement {
@@ -167,8 +292,10 @@ export function App(): React.ReactElement {
   const [qrOpen, setQrOpen] = useState<boolean>(false);
   const [rosterOpen, setRosterOpen] = useState<boolean>(false);
   const [busyAction, setBusyAction] = useState<string | null>(null);
-  const [errorState, setErrorState] = useState<{ message: string; details?: string } | null>(null);
+  const [errorState, setErrorState] = useState<AppErrorDisplay | null>(null);
   const [recentRooms, setRecentRooms] = useState<RecentRoom[]>(() => getRecentRooms());
+
+  const lastRetryRef = useRef<(() => void) | null>(null);
 
   const localUidRef = useRef<string>(getOrCreateLocalUid());
   const joinAttemptedRef = useRef<Set<string>>(new Set());
@@ -359,13 +486,19 @@ export function App(): React.ReactElement {
   const handleSignInGoogle = useCallback(async () => {
     setBusyAction('signin');
     setErrorState(null);
+    lastRetryRef.current = null;
     try {
       await signInWithGoogle();
     } catch (err) {
+      lastRetryRef.current = () => {
+        void handleSignInGoogle();
+      };
       if (isPopupFallbackError(err)) {
         setErrorState({
+          title: 'Google Sign-In popup was blocked or closed',
           message:
-            'Google Sign-In popup was blocked or closed. Allow popups for this site or switch to Local Live-Sync.',
+            'Your browser prevented or dismissed the Google Sign-In window before finishing.',
+          hint: 'Allow popups for this site and click Retry, or switch to Local Live-Sync to play in this browser.',
         });
       } else {
         setErrorState(parseErrorDisplay(err));
@@ -378,6 +511,7 @@ export function App(): React.ReactElement {
   const handleSignOut = useCallback(async () => {
     setBusyAction('signout');
     setErrorState(null);
+    lastRetryRef.current = null;
     try {
       await signOutUser();
     } catch (err) {
@@ -392,6 +526,7 @@ export function App(): React.ReactElement {
     async (targetRole: AppRole, explicitCode?: string) => {
       setBusyAction(targetRole === 'tv' ? 'create-tv' : 'create-phone');
       setErrorState(null);
+      lastRetryRef.current = null;
       try {
         const useLocal = effectivePreferLocal || !user;
         if (useLocal && isFirebaseConfigured && !preferLocal) {
@@ -415,6 +550,9 @@ export function App(): React.ReactElement {
         refreshRecentRooms();
         navigateToRoom(result.room.roomCode, targetRole);
       } catch (err) {
+        lastRetryRef.current = () => {
+          void handleCreateRoom(targetRole, explicitCode);
+        };
         setErrorState(parseErrorDisplay(err));
       } finally {
         setBusyAction(null);
@@ -427,6 +565,7 @@ export function App(): React.ReactElement {
     async (roomCode: string, targetRole: AppRole) => {
       setBusyAction('join');
       setErrorState(null);
+      lastRetryRef.current = null;
       try {
         const code = normalizeRoomCode(roomCode);
         if (isFirebaseConfigured && !preferLocal && !user) {
@@ -438,7 +577,9 @@ export function App(): React.ReactElement {
         const joined = await joinRoom(code, currentUid, useLocal);
         if (!joined.room) {
           setErrorState({
-            message: `Room ${code} was not found in ${useLocal ? 'Local Live-Sync' : 'Cloud Sync'}. Check the code or create it as a new War Room.`,
+            title: `Room ${code} not found`,
+            message: `No active War Room matched ${code} in ${useLocal ? 'Local Live-Sync' : 'Cloud Sync'}.`,
+            hint: 'Double-check the room code on the TV screen, or create a brand new War Room.',
           });
           return;
         }
@@ -446,6 +587,9 @@ export function App(): React.ReactElement {
         refreshRecentRooms();
         navigateToRoom(code, targetRole);
       } catch (err) {
+        lastRetryRef.current = () => {
+          void handleJoinRoom(roomCode, targetRole);
+        };
         setErrorState(parseErrorDisplay(err));
       } finally {
         setBusyAction(null);
@@ -458,6 +602,7 @@ export function App(): React.ReactElement {
     async (jsonText: string, targetRole: AppRole) => {
       setBusyAction('import');
       setErrorState(null);
+      lastRetryRef.current = null;
       try {
         const imported = importRoomJson(jsonText);
         const useLocal = effectivePreferLocal || !user;
@@ -480,6 +625,9 @@ export function App(): React.ReactElement {
         refreshRecentRooms();
         navigateToRoom(created.room.roomCode, targetRole);
       } catch (err) {
+        lastRetryRef.current = () => {
+          void handleImportJson(jsonText, targetRole);
+        };
         setErrorState(parseErrorDisplay(err));
       } finally {
         setBusyAction(null);
@@ -656,36 +804,31 @@ export function App(): React.ReactElement {
     return room.players[0].id;
   }, [room, activePlayerId]);
 
+  const handleDismissError = useCallback(() => {
+    setErrorState(null);
+    lastRetryRef.current = null;
+  }, []);
+
+  const handleRetryError = lastRetryRef.current
+    ? () => {
+        const retry = lastRetryRef.current;
+        lastRetryRef.current = null;
+        retry?.();
+      }
+    : undefined;
+
   const errorBanner = errorState ? (
-    <div
-      role="alert"
-      className="fixed left-1/2 top-3 z-50 w-[min(94vw,38rem)] -translate-x-1/2"
-    >
-      <div className="fh-panel-sm border-[var(--fh-danger)]/60 bg-[var(--fh-surface)]/95 p-3 shadow-2xl backdrop-blur-md">
-        <div className="relative z-10 flex items-start justify-between gap-3">
-          <div className="flex min-w-0 items-start gap-2.5">
-            <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-[var(--fh-danger)]" />
-            <div className="min-w-0">
-              <p className="break-words text-xs font-medium text-[var(--fh-text-heading)]">
-                {errorState.message}
-              </p>
-              {errorState.details && (
-                <pre className="fh-scroll mt-1.5 max-h-24 overflow-auto rounded bg-black/35 p-2 text-[10px] leading-snug text-[var(--fh-text-muted)]">
-                  {errorState.details}
-                </pre>
-              )}
-            </div>
-          </div>
-          <button
-            type="button"
-            onClick={() => setErrorState(null)}
-            aria-label="Dismiss error"
-            className="fh-focus-ring shrink-0 cursor-pointer rounded p-1 text-[var(--fh-text-muted)] hover:text-[var(--fh-text-heading)]"
-          >
-            <X className="h-4 w-4" />
-          </button>
-        </div>
-      </div>
+    <div className="fixed left-1/2 top-3 z-50 w-[min(94vw,42rem)] -translate-x-1/2">
+      <ErrorAlertCard
+        error={errorState}
+        onDismiss={handleDismissError}
+        showLocalSyncAction={isFirebaseConfigured && !preferLocal}
+        onUseLocal={() => {
+          handleDismissError();
+          handleTogglePreferLocal(true);
+        }}
+        onRetry={handleRetryError}
+      />
     </div>
   ) : null;
 
@@ -703,8 +846,9 @@ export function App(): React.ReactElement {
         onSignOut={handleSignOut}
         recentRooms={recentRooms}
         busyAction={busyAction}
-        errorMessage={errorState?.message ?? null}
-        onDismissError={() => setErrorState(null)}
+        errorState={errorState}
+        onDismissError={handleDismissError}
+        onRetryError={handleRetryError}
         onCreateRoom={(targetRole) => handleCreateRoom(targetRole)}
         onJoinRoom={handleJoinRoom}
         onImportJson={handleImportJson}
