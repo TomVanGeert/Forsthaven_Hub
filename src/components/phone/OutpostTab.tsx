@@ -3,6 +3,7 @@ import {
   BookOpen,
   Calendar,
   Minus,
+  Play,
   Plus,
   Snowflake,
   Sun,
@@ -17,6 +18,11 @@ import type {
 } from '../../types/room';
 import { HERB_MAP, HERB_ORDER, uid } from '../../lib/constants';
 import { HerbIcon, ResourceIcon, ResourceId } from '../Icons';
+import {
+  applySetupNextScenario,
+  SetupNextScenarioOptions,
+  SetupNextScenarioPanel,
+} from './RemoteTvDrawer';
 import { haptic, UndoItem } from './UndoToast';
 
 export interface OutpostTabProps {
@@ -47,6 +53,7 @@ export function OutpostTab({
   onPushUndo,
 }: OutpostTabProps): React.JSX.Element {
   const { outpost } = room;
+  const [showSetupNext, setShowSetupNext] = useState(false);
   const [showAddScenario, setShowAddScenario] = useState(false);
   const [scNum, setScNum] = useState<number>(room.scenarioNumber);
   const [scName, setScName] = useState<string>(room.scenarioTitle);
@@ -57,6 +64,11 @@ export function OutpostTab({
     room.players.reduce((sum, p) => sum + p.stats.loot, 0),
   );
   const [scNotes, setScNotes] = useState<string>('');
+
+  const handleStartNextScenario = (opts: SetupNextScenarioOptions) => {
+    onMutate((prev) => applySetupNextScenario(prev, opts), true);
+    setShowSetupNext(false);
+  };
 
   const updateOutpostField = (
     field: Exclude<keyof OutpostState, 'herbs' | 'season'>,
@@ -234,6 +246,32 @@ export function OutpostTab({
   return (
     <div className="fh-scroll fh-bottom-nav-pad min-h-0 flex-1 overflow-y-auto px-3 pt-2">
       <div className="mx-auto flex w-full max-w-lg flex-col gap-3">
+        {/* Start Next Scenario Quick Action */}
+        <button
+          type="button"
+          onClick={() => {
+            haptic(14);
+            setShowSetupNext((v) => !v);
+          }}
+          className="fh-focus-ring flex min-h-[48px] w-full items-center justify-between gap-2 rounded-2xl border border-[var(--fh-accent)] bg-[var(--fh-accent-soft)] px-4 text-left transition-transform active:scale-[0.98]"
+        >
+          <span className="fh-display flex items-center gap-2 text-sm font-black uppercase tracking-wider text-[var(--fh-accent-2)]">
+            <Play className="h-4 w-4 shrink-0" />
+            Start Next Scenario
+          </span>
+          <span className="fh-tabular rounded-lg border border-white/15 bg-black/30 px-2 py-0.5 text-[11px] font-bold text-[var(--fh-text-muted)]">
+            #{room.scenarioNumber} → #{room.scenarioNumber + 1}
+          </span>
+        </button>
+
+        {showSetupNext && (
+          <SetupNextScenarioPanel
+            room={room}
+            onStart={handleStartNextScenario}
+            onCancel={() => setShowSetupNext(false)}
+          />
+        )}
+
         {/* Season & Week Bar */}
         <div className="flex flex-col gap-2.5 rounded-2xl border border-[var(--fh-border-strong)] bg-[var(--fh-surface)] p-3">
           <div className="grid grid-cols-2 gap-1.5 rounded-xl border border-white/10 bg-black/30 p-1">

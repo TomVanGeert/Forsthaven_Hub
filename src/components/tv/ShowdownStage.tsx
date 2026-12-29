@@ -3,9 +3,11 @@ import {
   ArrowLeft,
   Award,
   Castle,
+  Check,
   Coins,
   Crown,
   Flame,
+  Play,
   RotateCcw,
   ScrollText,
   Skull,
@@ -13,11 +15,16 @@ import {
   Trophy,
   Vote,
 } from 'lucide-react';
-import type { Player, RoomState, ScenarioLogEntry, TVModeId } from '../../types/room';
-import { BET_CATEGORY_MAP, uid } from '../../lib/constants';
+import type { Player, RoomState, TVModeId } from '../../types/room';
+import { BET_CATEGORY_MAP } from '../../lib/constants';
 import { getBadgeById } from '../../lib/badges';
 import { audioEngine } from '../../lib/audio';
 import { BadgeIcon, ClassCrest, FrosthavenCrest } from '../Icons';
+import {
+  SetupNextScenarioDialog,
+  buildScenarioSnapshot,
+  hasMatchingHistoryEntry,
+} from './SetupNextScenarioDialog';
 
 export interface ShowdownStageProps {
   room: RoomState;
@@ -25,6 +32,8 @@ export interface ShowdownStageProps {
   onSwitchMode: (mode: TVModeId) => void;
   onDismissShowdown: () => void;
   onUnlockAudio: () => void;
+  initialRecapNote?: string;
+  onClearRecapNote?: () => void;
 }
 
 export const ShowdownStage: React.FC<ShowdownStageProps> = ({
@@ -33,12 +42,17 @@ export const ShowdownStage: React.FC<ShowdownStageProps> = ({
   onSwitchMode,
   onDismissShowdown,
   onUnlockAudio,
+  initialRecapNote = '',
+  onClearRecapNote,
 }) => {
   const { showdown } = room;
   const [countdownNum, setCountdownNum] = useState<number>(3);
   const [flippedCount, setFlippedCount] = useState<number>(0);
+  const [setupOpen, setSetupOpen] = useState(false);
+  const [loggedShowdownAt, setLoggedShowdownAt] = useState<number | null>(null);
   const lastTickRef = useRef<number | null>(null);
   const revealFiredRef = useRef<number | null>(null);
+  const loggedAtRef = useRef<number | null>(null);
 
   const playerMap = useMemo(() => {
     const map = new Map<string, Player>();
@@ -202,31 +216,66 @@ export const ShowdownStage: React.FC<ShowdownStageProps> = ({
     }));
   };
 
+  const isCurrentLogged = useMemo(() => {
+    if (loggedShowdownAt === showdown.startedAt) return true;
+    const isDefeat = showdown.winnerTitle?.toLowerCase().includes('defeat') ?? false;
+    const candidate = buildScenarioSnapshot(room, isDefeat ? 'defeat' : 'victory', initialRecapNote);
+    return hasMatchingHistoryEntry(room.history, candidate);
+  }, [loggedShowdownAt, showdown.startedAt, showdown.winnerTitle, room, initialRecapNote]);
+
   const handleLogAndOutpost = () => {
-    const isDefeat = showdown.winnerTitle?.toLowerCase().includes('defeat');
-    const mvpWinner =
-      showdown.winnerName ||
-      voteTallies.mvp[0]?.player.name ||
-      highlights.topSlayer?.name ||
-      'Party';
-    const entry: ScenarioLogEntry = {
-      id: uid('log'),
-      scenarioNumber: room.scenarioNumber,
-      name: room.scenarioTitle,
-      outcome: isDefeat ? 'defeat' : 'victory',
-      rounds: room.round,
-      mvpName: mvpWinner,
-      failName: showdown.failName || voteTallies.fail[0]?.player.name,
-      totalLoot: highlights.totalLoot,
-      notes: isDefeat ? 'Retreated to Frosthaven to regroup.' : 'Scenario conquered!',
-      dateIso: new Date().toISOString().slice(0, 10),
-    };
-    onMutate((prev) => ({
-      ...prev,
-      history: [entry, ...prev.history],
-      showdown: { kind: 'none', startedAt: Date.now() },
-      tvMode: 'outpost',
-    }));
+    const isDefeat = showdown.winnerTitle?.toLowerCase().includes('defeat') ?? false;
+    const outcome = isDefeat ? 'defeat' : 'victory';
+    const shouldAdd = loggedAtRef.current !== showdown.startedAt;
+    loggedAtRef.current = showdown.startedAt;
+    setLoggedShowdownAt(showdown.startedAt);
+
+    onMutate((prev) => {
+      let nextHistory = prev.history;
+      if (shouldAdd) {
+        const snapshot = buildScenarioSnapshot(prev, outcome, initialRecapNote);
+        if (!hasMatchingHistoryEntry(prev.history, snapshot)) {
+          nextHistory = [snapshot, ...prev.history];
+        }
+      }
+      return {
+        ...prev,
+        history: nextHistory,
+        showdown: { kind: 'none', startedAt: Date.now() },
+        tvMode: 'outpost',
+      };
+    });
+    onClearRecapNote?.();
+  };
+
+  const handleLogAndSetupNext = () => {
+    const isDefeat = showdown.winnerTitle?.toLowerCase().includes('defeat') ?? false;
+    const outcome = isDefeat ? 'defeat' : 'victory';
+    if (loggedAtRef.current !== showdown.startedAt && !isCurrentLogged) {
+      loggedAtRef.current = showdown.startedAt;
+      setLoggedShowdownAt(showdown.startedAt);
+      onMutate((prev) => {
+        const snapshot = buildScenarioSnapshot(prev, outcome, initialRecapNote);
+        if (hasMatchingHistoryEntry(prev.history, snapshot)) {
+          return prev;
+        }
+        return {
+          ...prev,
+          history: [snapshot, ...prev.history],
+          activeToasts: [
+            ...prev.activeToasts.slice(-5),
+            {
+              id: `toast-log-${Date.now().toString(36)}`,
+              kind: 'system',
+              title: `Scenario #${snapshot.scenarioNumber} Archived`,
+              subtitle: `Saved to Chronicle (${snapshot.outcome})`,
+              at: Date.now(),
+            },
+          ],
+        };
+      });
+    }
+    setSetupOpen(true);
   };
 
   // Back button shown in active showdown modes
@@ -830,15 +879,28 @@ export const ShowdownStage: React.FC<ShowdownStageProps> = ({
         <div className="flex flex-wrap items-center justify-center gap-3">
           <button
             type="button"
+            onClick={handleLogAndSetupNext}
+            className="fh-focus-ring flex items-center gap-2 rounded-lg px-6 py-3 text-sm font-black uppercase tracking-wider transition-transform hover:scale-[1.03]"
+            style={{
+              backgroundColor: 'var(--fh-accent)',
+              color: 'var(--fh-accent-ink)',
+              boxShadow: '0 0 24px var(--fh-accent-glow)',
+            }}
+          >
+            <Play className="h-4 w-4 fill-current" />
+            {isCurrentLogged ? 'Setup Next Scenario' : 'Log & Setup Next Scenario'}
+          </button>
+          <button
+            type="button"
             onClick={handleLogAndOutpost}
-            className="fh-focus-ring flex items-center gap-2 rounded-lg px-6 py-3 text-sm font-black uppercase tracking-wider"
+            className="fh-focus-ring flex items-center gap-2 rounded-lg px-5 py-3 text-sm font-black uppercase tracking-wider"
             style={{
               backgroundColor: accent,
               color: '#07111a',
             }}
           >
-            <ScrollText className="h-4 w-4" />
-            Log to History &amp; Outpost
+            {isCurrentLogged ? <Check className="h-4 w-4" /> : <ScrollText className="h-4 w-4" />}
+            {isCurrentLogged ? 'Open Outpost' : 'Log & Open Outpost'}
             <Castle className="h-4 w-4" />
           </button>
           <button
@@ -854,6 +916,27 @@ export const ShowdownStage: React.FC<ShowdownStageProps> = ({
             Return to Combat
           </button>
         </div>
+
+        {isCurrentLogged && (
+          <p
+            className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-[0.18em]"
+            style={{ color: 'var(--fh-success)' }}
+          >
+            <Check className="h-3.5 w-3.5" />
+            Snapshot Saved to Chronicle
+          </p>
+        )}
+
+        <SetupNextScenarioDialog
+          open={setupOpen}
+          onClose={() => setSetupOpen(false)}
+          room={room}
+          onMutate={onMutate}
+          defaultSaveCurrent={false}
+          defaultOutcome={isDefeat ? 'defeat' : 'victory'}
+          defaultRecapNote={initialRecapNote}
+          onStarted={() => onClearRecapNote?.()}
+        />
       </div>
     );
   }

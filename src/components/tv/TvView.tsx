@@ -36,6 +36,7 @@ export function TvView({
   const [audioUnlocked, setAudioUnlocked] = useState(false);
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [overriddenShowdownAt, setOverriddenShowdownAt] = useState<number | null>(null);
+  const [endRecapNote, setEndRecapNote] = useState('');
 
   const initialSfxSeenRef = useRef(false);
   const lastSfxIdRef = useRef<string | null>(null);
@@ -250,6 +251,7 @@ export function TvView({
             onMutate={onMutate}
             onSwitchMode={handleChangeMode}
             onOpenQr={onOpenQr}
+            onEndScenarioRecap={setEndRecapNote}
           />
         )}
         {effectiveMode === 'boss' && (
@@ -273,6 +275,8 @@ export function TvView({
             onSwitchMode={handleChangeMode}
             onDismissShowdown={handleDismissShowdown}
             onUnlockAudio={handleUnlockAudio}
+            initialRecapNote={endRecapNote}
+            onClearRecapNote={() => setEndRecapNote('')}
           />
         )}
       </main>

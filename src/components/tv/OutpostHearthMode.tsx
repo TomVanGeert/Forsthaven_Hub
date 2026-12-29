@@ -3,6 +3,7 @@ import {
   Castle,
   Coins,
   Minus,
+  Play,
   Plus,
   ScrollText,
   Snowflake,
@@ -20,6 +21,7 @@ import type {
 } from '../../types/room';
 import { BET_CATEGORY_MAP, HERBS, uid } from '../../lib/constants';
 import { ClassCrest, HerbIcon, ResourceIcon } from '../Icons';
+import { SetupNextScenarioDialog } from './SetupNextScenarioDialog';
 
 export interface OutpostHearthModeProps {
   room: RoomState;
@@ -47,6 +49,7 @@ const OUTPOST_STATS: { key: StatKeyOutpost; label: string; color: string; min: n
 
 export const OutpostHearthMode: React.FC<OutpostHearthModeProps> = ({ room, onMutate }) => {
   const [logOpen, setLogOpen] = useState(false);
+  const [setupOpen, setSetupOpen] = useState(false);
   const dialogRef = useRef<HTMLDialogElement | null>(null);
   const titleId = useId();
 
@@ -217,6 +220,20 @@ export const OutpostHearthMode: React.FC<OutpostHearthModeProps> = ({ room, onMu
         </div>
 
         <div className="flex flex-wrap items-center gap-3">
+          <button
+            type="button"
+            onClick={() => setSetupOpen(true)}
+            className="fh-focus-ring flex items-center gap-2 rounded-lg px-4 py-2.5 text-xs font-black uppercase tracking-[0.14em] transition-transform hover:scale-[1.03] active:scale-[0.98]"
+            style={{
+              backgroundColor: 'var(--fh-accent)',
+              color: 'var(--fh-accent-ink)',
+              boxShadow: '0 0 18px var(--fh-accent-glow)',
+            }}
+          >
+            <Play className="h-3.5 w-3.5 fill-current" aria-hidden="true" />
+            <span>Start New Scenario</span>
+          </button>
+
           {/* Season Switcher */}
           <div
             className="flex items-center overflow-hidden rounded-lg border"
@@ -972,6 +989,14 @@ export const OutpostHearthMode: React.FC<OutpostHearthModeProps> = ({ room, onMu
         </form>
         </div>
       </dialog>
+
+      <SetupNextScenarioDialog
+        open={setupOpen}
+        onClose={() => setSetupOpen(false)}
+        room={room}
+        onMutate={onMutate}
+        defaultSaveCurrent={room.scenarioActive}
+      />
     </div>
   );
 };

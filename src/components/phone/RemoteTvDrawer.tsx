@@ -3,6 +3,7 @@ import {
   Castle,
   LogOut,
   Monitor,
+  Play,
   QrCode,
   Skull,
   Snowflake,
@@ -14,9 +15,364 @@ import {
   X,
   Zap,
 } from 'lucide-react';
-import type { RoomState, TVModeId, TVThemeId } from '../../types/room';
-import { THEMES, TV_MODES, uid } from '../../lib/constants';
+import type {
+  RoomState,
+  ScenarioLogEntry,
+  ScenarioOutcome,
+  TVModeId,
+  TVThemeId,
+} from '../../types/room';
+import {
+  createDefaultElements,
+  createEmptyStats,
+  THEMES,
+  TV_MODES,
+  uid,
+} from '../../lib/constants';
 import { haptic, useDialogLightDismiss } from './UndoToast';
+
+export interface SetupNextScenarioOptions {
+  nextNumber: number;
+  nextTitle: string;
+  saveCurrent: boolean;
+  currentOutcome: ScenarioOutcome;
+  currentNotes: string;
+  resetRoundAndState: boolean;
+  clearBosses: boolean;
+  advanceWeek: boolean;
+  resetStats: boolean;
+  clearOpenBets: boolean;
+}
+
+function tallyTopVotedPlayerName(
+  room: RoomState,
+  field: 'mvpPlayerId' | 'failPlayerId',
+): string | undefined {
+  const counts = new Map<string, number>();
+  for (const ballot of Object.values(room.votes)) {
+    const id = ballot[field];
+    if (!id) continue;
+    counts.set(id, (counts.get(id) ?? 0) + 1);
+  }
+  let bestId = '';
+  let bestCount = 0;
+  for (const [id, count] of counts.entries()) {
+    if (count > bestCount) {
+      bestCount = count;
+      bestId = id;
+    }
+  }
+  if (!bestId) return undefined;
+  return room.players.find((p) => p.id === bestId)?.name;
+}
+
+function resolveScenarioMvp(room: RoomState): string {
+  const voted = tallyTopVotedPlayerName(room, 'mvpPlayerId');
+  if (voted) return voted;
+  const sortedByKills = [...room.players].sort((a, b) => b.stats.kills - a.stats.kills);
+  if (sortedByKills[0] && sortedByKills[0].stats.kills > 0) {
+    return sortedByKills[0].name;
+  }
+  return 'Party';
+}
+
+export function applySetupNextScenario(
+  prev: RoomState,
+  opts: SetupNextScenarioOptions,
+): RoomState {
+  const now = Date.now();
+  const nextNumber = Math.max(1, Math.min(999, Math.round(opts.nextNumber) || prev.scenarioNumber + 1));
+  const nextTitle = (opts.nextTitle.trim() || `Scenario ${nextNumber}`).slice(0, 120);
+  const todayIso = new Date(now).toISOString().slice(0, 10);
+
+  let nextHistory = prev.history;
+  if (opts.saveCurrent && prev.scenarioNumber > 0) {
+    const alreadyLogged = prev.history.some(
+      (entry) =>
+        entry.scenarioNumber === prev.scenarioNumber &&
+        entry.name === prev.scenarioTitle &&
+        entry.dateIso === todayIso,
+    );
+    if (!alreadyLogged) {
+      const mvpName = resolveScenarioMvp(prev);
+      const failName = tallyTopVotedPlayerName(prev, 'failPlayerId');
+      const totalLoot = prev.players.reduce((sum, p) => sum + p.stats.loot, 0);
+      const entry: ScenarioLogEntry = {
+        id: uid('log'),
+        scenarioNumber: prev.scenarioNumber,
+        name: prev.scenarioTitle,
+        outcome: opts.currentOutcome,
+        rounds: Math.max(1, prev.round),
+        mvpName,
+        ...(failName ? { failName } : {}),
+        totalLoot,
+        notes: opts.currentNotes.trim().slice(0, 240),
+        dateIso: todayIso,
+      };
+      nextHistory = [entry, ...prev.history];
+    }
+  }
+
+  return {
+    ...prev,
+    scenarioNumber: nextNumber,
+    scenarioTitle: nextTitle,
+    scenarioActive: true,
+    tvMode: 'combat',
+    showdown: { kind: 'none', startedAt: now },
+    history: nextHistory,
+    ...(opts.resetRoundAndState
+      ? {
+          round: 1,
+          elements: createDefaultElements(),
+          initiatives: prev.initiatives.map((e) => ({
+            ...e,
+            locked: false,
+            value: null,
+          })),
+          initiativePhase: 'hidden' as const,
+          votes: {},
+          votePhase: 'closed' as const,
+        }
+      : {}),
+    ...(opts.clearBosses ? { bosses: [] } : {}),
+    ...(opts.advanceWeek
+      ? {
+          outpost: {
+            ...prev.outpost,
+            week: Math.min(99, prev.outpost.week + 1),
+          },
+        }
+      : {}),
+    ...(opts.resetStats
+      ? {
+          players: prev.players.map((p) => ({
+            ...p,
+            stats: createEmptyStats(),
+          })),
+        }
+      : {}),
+    ...(opts.clearOpenBets
+      ? { bets: prev.bets.filter((b) => b.status !== 'open') }
+      : {}),
+    activeToasts: [
+      ...prev.activeToasts.slice(-11),
+      {
+        id: uid('toast'),
+        kind: 'system',
+        title: `Scenario #${nextNumber} Begins!`,
+        subtitle: nextTitle,
+        color: '#38bdf8',
+        at: now,
+      },
+    ],
+  };
+}
+
+export interface SetupNextScenarioPanelProps {
+  room: RoomState;
+  onStart: (opts: SetupNextScenarioOptions) => void;
+  onCancel: () => void;
+}
+
+export function SetupNextScenarioPanel({
+  room,
+  onStart,
+  onCancel,
+}: SetupNextScenarioPanelProps): React.JSX.Element {
+  const [nextNumber, setNextNumber] = useState<number>(room.scenarioNumber + 1);
+  const [nextTitle, setNextTitle] = useState<string>('');
+  const [saveCurrent, setSaveCurrent] = useState<boolean>(room.scenarioNumber > 0);
+  const [currentOutcome, setCurrentOutcome] = useState<ScenarioOutcome>(
+    room.showdown.winnerTitle?.toUpperCase().includes('DEFEAT') ? 'defeat' : 'victory',
+  );
+  const [currentNotes, setCurrentNotes] = useState<string>('');
+  const [resetRoundAndState, setResetRoundAndState] = useState<boolean>(true);
+  const [clearBosses, setClearBosses] = useState<boolean>(true);
+  const [advanceWeek, setAdvanceWeek] = useState<boolean>(true);
+  const [resetStats, setResetStats] = useState<boolean>(false);
+  const [clearOpenBets, setClearOpenBets] = useState<boolean>(false);
+
+  useEffect(() => {
+    setNextNumber(room.scenarioNumber + 1);
+    setSaveCurrent(room.scenarioNumber > 0);
+  }, [room.scenarioNumber]);
+
+  const handleSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    haptic([20, 24, 32]);
+    onStart({
+      nextNumber,
+      nextTitle,
+      saveCurrent,
+      currentOutcome,
+      currentNotes,
+      resetRoundAndState,
+      clearBosses,
+      advanceWeek,
+      resetStats,
+      clearOpenBets,
+    });
+  };
+
+  const toggleItems: Array<{
+    checked: boolean;
+    onChange: (next: boolean) => void;
+    label: string;
+  }> = [
+    {
+      checked: resetRoundAndState,
+      onChange: setResetRoundAndState,
+      label: 'Reset round to 1, elements, initiatives & votes',
+    },
+    {
+      checked: clearBosses,
+      onChange: setClearBosses,
+      label: 'Clear active bosses & foes',
+    },
+    {
+      checked: advanceWeek,
+      onChange: setAdvanceWeek,
+      label: `Advance Outpost Week (${room.outpost.week} → ${Math.min(99, room.outpost.week + 1)})`,
+    },
+    {
+      checked: resetStats,
+      onChange: setResetStats,
+      label: 'Reset per-scenario hero stats (keeps badges & bet pts)',
+    },
+    {
+      checked: clearOpenBets,
+      onChange: setClearOpenBets,
+      label: 'Clear open side-bets',
+    },
+  ];
+
+  return (
+    <form
+      onSubmit={handleSubmit}
+      className="flex flex-col gap-2.5 rounded-2xl border border-[var(--fh-accent)] bg-[color-mix(in_srgb,var(--fh-surface)_95%,black)] p-3"
+    >
+      <div className="flex items-center justify-between gap-2">
+        <div className="fh-display flex items-center gap-1.5 text-sm font-bold text-[var(--fh-accent-2)]">
+          <Play className="h-4 w-4" />
+          Setup Next Scenario
+        </div>
+        <button
+          type="button"
+          onClick={onCancel}
+          className="text-xs font-semibold text-[var(--fh-text-muted)] hover:text-white"
+        >
+          Close
+        </button>
+      </div>
+
+      <div className="grid grid-cols-[76px_1fr] gap-2">
+        <label className="flex flex-col gap-1 text-[10px] font-bold uppercase tracking-wide text-[var(--fh-text-muted)]">
+          #
+          <input
+            type="number"
+            min={1}
+            max={999}
+            value={nextNumber}
+            onChange={(e) => setNextNumber(Number(e.target.value))}
+            className="fh-tabular min-h-[42px] rounded-xl border border-white/15 bg-[#070d14] px-2.5 text-sm font-bold text-white focus:border-[var(--fh-accent)] focus:outline-none"
+          />
+        </label>
+        <label className="flex flex-col gap-1 text-[10px] font-bold uppercase tracking-wide text-[var(--fh-text-muted)]">
+          Scenario Title
+          <input
+            type="text"
+            maxLength={120}
+            value={nextTitle}
+            onChange={(e) => setNextTitle(e.target.value)}
+            placeholder="e.g. Frozen Cavern"
+            className="min-h-[42px] rounded-xl border border-white/15 bg-[#070d14] px-3 text-sm text-white placeholder:text-[var(--fh-text-subtle)] focus:border-[var(--fh-accent)] focus:outline-none"
+          />
+        </label>
+      </div>
+
+      {room.scenarioNumber > 0 && (
+        <div className="flex flex-col gap-2 rounded-xl border border-white/10 bg-black/25 p-2.5">
+          <label className="flex min-h-[34px] cursor-pointer items-center gap-2.5 text-xs font-semibold text-[var(--fh-text-heading)]">
+            <input
+              type="checkbox"
+              checked={saveCurrent}
+              onChange={(e) => setSaveCurrent(e.target.checked)}
+              className="h-4 w-4 accent-[var(--fh-accent)]"
+            />
+            <span>
+              Save current (#{room.scenarioNumber} {room.scenarioTitle}) to History
+            </span>
+          </label>
+          {saveCurrent && (
+            <>
+              <div className="grid grid-cols-2 gap-1.5">
+                {(['victory', 'defeat'] as ScenarioOutcome[]).map((out) => (
+                  <button
+                    key={out}
+                    type="button"
+                    onClick={() => setCurrentOutcome(out)}
+                    className={`min-h-[36px] rounded-lg border text-[11px] font-black uppercase ${
+                      currentOutcome === out
+                        ? out === 'victory'
+                          ? 'border-emerald-400 bg-emerald-500/20 text-emerald-200'
+                          : 'border-rose-400 bg-rose-500/20 text-rose-200'
+                        : 'border-white/10 text-[var(--fh-text-muted)]'
+                    }`}
+                  >
+                    {out}
+                  </button>
+                ))}
+              </div>
+              <input
+                type="text"
+                maxLength={240}
+                value={currentNotes}
+                onChange={(e) => setCurrentNotes(e.target.value)}
+                placeholder="Recap note (optional)"
+                className="min-h-[38px] rounded-lg border border-white/15 bg-[#070d14] px-2.5 text-xs text-white placeholder:text-[var(--fh-text-subtle)]"
+              />
+            </>
+          )}
+        </div>
+      )}
+
+      <div className="flex flex-col gap-1 rounded-xl border border-white/10 bg-black/20 p-2">
+        {toggleItems.map((item) => (
+          <label
+            key={item.label}
+            className="flex min-h-[34px] cursor-pointer items-center gap-2.5 px-1 text-xs text-[var(--fh-text)]"
+          >
+            <input
+              type="checkbox"
+              checked={item.checked}
+              onChange={(e) => item.onChange(e.target.checked)}
+              className="h-4 w-4 shrink-0 accent-[var(--fh-accent)]"
+            />
+            <span className="leading-snug">{item.label}</span>
+          </label>
+        ))}
+      </div>
+
+      <div className="flex gap-2 pt-0.5">
+        <button
+          type="button"
+          onClick={onCancel}
+          className="min-h-[46px] rounded-xl border border-[var(--fh-border)] bg-[var(--fh-surface-2)] px-4 text-xs font-bold text-[var(--fh-text-muted)]"
+        >
+          Cancel
+        </button>
+        <button
+          type="submit"
+          className="fh-focus-ring flex min-h-[46px] flex-1 items-center justify-center gap-1.5 rounded-xl border border-[var(--fh-accent-2)] bg-[var(--fh-accent)] px-4 text-xs font-black uppercase tracking-wider text-[var(--fh-accent-ink)] shadow-[0_0_16px_var(--fh-accent-glow)] active:scale-[0.97]"
+        >
+          <Play className="h-4 w-4" />
+          Start Scenario #{Math.max(1, Math.round(nextNumber) || room.scenarioNumber + 1)}
+        </button>
+      </div>
+    </form>
+  );
+}
 
 export interface RemoteTvDrawerProps {
   open: boolean;
@@ -59,12 +415,14 @@ export function RemoteTvDrawer({
   const dialogRef = useRef<HTMLDialogElement>(null);
   const titleId = useId();
   const [confirmLeave, setConfirmLeave] = useState(false);
+  const [showSetupNext, setShowSetupNext] = useState(false);
 
   useDialogLightDismiss(dialogRef, onClose);
 
   useEffect(() => {
     if (!open) {
       setConfirmLeave(false);
+      setShowSetupNext(false);
     }
     const dialog = dialogRef.current;
     if (!dialog) return;
@@ -230,20 +588,48 @@ export function RemoteTvDrawer({
             <button
               type="button"
               onClick={() => triggerScenarioComplete('victory')}
-              className="fh-focus-ring flex min-h-[48px] items-center justify-center gap-1.5 rounded-xl border border-emerald-500/50 bg-emerald-500/15 text-sm font-extrabold text-emerald-200 transition-transform active:scale-95"
+              className="fh-focus-ring flex min-h-[48px] items-center justify-center gap-1.5 rounded-xl border border-emerald-500/50 bg-emerald-500/15 px-2 text-xs font-extrabold text-emerald-200 transition-transform active:scale-95 sm:text-sm"
             >
-              <Trophy className="h-4 w-4" />
-              Scenario Victory
+              <Trophy className="h-4 w-4 shrink-0" />
+              <span className="truncate">Scenario Victory</span>
             </button>
             <button
               type="button"
               onClick={() => triggerScenarioComplete('defeat')}
-              className="fh-focus-ring flex min-h-[48px] items-center justify-center gap-1.5 rounded-xl border border-rose-500/50 bg-rose-500/15 text-sm font-extrabold text-rose-200 transition-transform active:scale-95"
+              className="fh-focus-ring flex min-h-[48px] items-center justify-center gap-1.5 rounded-xl border border-rose-500/50 bg-rose-500/15 px-2 text-xs font-extrabold text-rose-200 transition-transform active:scale-95 sm:text-sm"
             >
-              <Skull className="h-4 w-4" />
-              Scenario Defeat
+              <Skull className="h-4 w-4 shrink-0" />
+              <span className="truncate">Scenario Defeat</span>
             </button>
           </div>
+
+          <button
+            type="button"
+            onClick={() => {
+              haptic(14);
+              setShowSetupNext((v) => !v);
+            }}
+            className={`fh-focus-ring flex min-h-[46px] items-center justify-center gap-2 rounded-xl border px-3 text-xs font-black uppercase tracking-wider transition-transform active:scale-95 ${
+              showSetupNext
+                ? 'border-[var(--fh-accent)] bg-[var(--fh-accent-soft)] text-[var(--fh-accent-2)]'
+                : 'border-[var(--fh-border-strong)] bg-[var(--fh-surface-2)] text-[var(--fh-text-heading)]'
+            }`}
+          >
+            <Play className="h-4 w-4" />
+            Setup Next Scenario
+          </button>
+
+          {showSetupNext && (
+            <SetupNextScenarioPanel
+              room={room}
+              onCancel={() => setShowSetupNext(false)}
+              onStart={(opts) => {
+                onMutate((prev) => applySetupNextScenario(prev, opts));
+                setShowSetupNext(false);
+                onClose();
+              }}
+            />
+          )}
         </div>
 
         {/* 5 TV Modes */}
@@ -251,7 +637,7 @@ export function RemoteTvDrawer({
           <div className="mb-1.5 text-[11px] font-bold uppercase tracking-[0.14em] text-[var(--fh-text-muted)]">
             TV Display Mode
           </div>
-          <div className="grid grid-cols-5 gap-1.5">
+          <div className="grid grid-cols-5 gap-1">
             {TV_MODES.map((m) => {
               const active = room.tvMode === m.id;
               return (
@@ -259,14 +645,14 @@ export function RemoteTvDrawer({
                   key={m.id}
                   type="button"
                   onClick={() => setMode(m.id)}
-                  className={`fh-focus-ring flex min-h-[58px] flex-col items-center justify-center gap-1 rounded-xl border px-1 text-[11px] font-bold transition-transform active:scale-95 ${
+                  className={`fh-focus-ring flex min-h-[56px] min-w-0 flex-col items-center justify-center gap-1 rounded-xl border px-0.5 text-[9px] font-bold tracking-tight transition-transform active:scale-95 sm:text-[10px] ${
                     active
                       ? 'border-[var(--fh-accent)] bg-[var(--fh-accent-soft)] text-[var(--fh-accent-2)]'
                       : 'border-[var(--fh-border)] bg-[var(--fh-surface)] text-[var(--fh-text-muted)]'
                   }`}
                 >
                   {getTvModeIcon(m.icon)}
-                  <span>{m.shortLabel}</span>
+                  <span className="max-w-full truncate">{m.shortLabel}</span>
                 </button>
               );
             })}

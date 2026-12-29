@@ -1,20 +1,29 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useId, useMemo, useRef, useState } from 'react';
 import {
   ArrowRight,
   Check,
   Edit3,
   Eye,
+  Flag,
   Lock,
   Minus,
   Plus,
   RotateCcw,
   Shield,
+  ShieldAlert,
   Skull,
   Sparkles,
   Swords,
+  Trophy,
   X,
 } from 'lucide-react';
-import type { ElementId, InitiativeEntry, Player, RoomState } from '../../types/room';
+import type {
+  ElementId,
+  InitiativeEntry,
+  Player,
+  RoomState,
+  ScenarioOutcome,
+} from '../../types/room';
 import {
   CONDITION_MAP,
   ELEMENTS,
@@ -36,6 +45,7 @@ export interface CombatWarRoomProps {
   onMutate: (mutator: (prev: RoomState) => RoomState) => void;
   onSwitchMode: (mode: 'boss' | 'showdown') => void;
   onOpenQr: () => void;
+  onEndScenarioRecap?: (note: string) => void;
 }
 
 function getEnemyColor(index: number): string {
@@ -48,6 +58,7 @@ export const CombatWarRoom: React.FC<CombatWarRoomProps> = ({
   onMutate,
   onSwitchMode,
   onOpenQr,
+  onEndScenarioRecap,
 }) => {
   const [editingHeader, setEditingHeader] = useState(false);
   const [draftNum, setDraftNum] = useState(String(room.scenarioNumber));
@@ -59,6 +70,79 @@ export const CombatWarRoom: React.FC<CombatWarRoomProps> = ({
 
   const [editingInitId, setEditingInitId] = useState<string | null>(null);
   const [draftInitVal, setDraftInitVal] = useState('');
+
+  const [endOpen, setEndOpen] = useState(false);
+  const [endOutcome, setEndOutcome] = useState<ScenarioOutcome>('victory');
+  const [endNote, setEndNote] = useState('');
+  const endDialogRef = useRef<HTMLDialogElement | null>(null);
+  const endTitleId = useId();
+
+  useEffect(() => {
+    const dialog = endDialogRef.current;
+    if (!dialog) return;
+    dialog.setAttribute('closedby', 'any');
+    if ('closedBy' in HTMLDialogElement.prototype) return;
+
+    const isOutside = (e: PointerEvent) => {
+      const rect = dialog.getBoundingClientRect();
+      return (
+        e.clientX < rect.left ||
+        e.clientX > rect.right ||
+        e.clientY < rect.top ||
+        e.clientY > rect.bottom
+      );
+    };
+    let pressedOutside = false;
+    const onDown = (e: PointerEvent) => {
+      pressedOutside = isOutside(e);
+    };
+    const onUp = (e: PointerEvent) => {
+      if (pressedOutside && isOutside(e)) dialog.close();
+      pressedOutside = false;
+    };
+    dialog.addEventListener('pointerdown', onDown);
+    dialog.addEventListener('pointerup', onUp);
+    return () => {
+      dialog.removeEventListener('pointerdown', onDown);
+      dialog.removeEventListener('pointerup', onUp);
+    };
+  }, []);
+
+  useEffect(() => {
+    const dialog = endDialogRef.current;
+    if (!dialog) return;
+    if (endOpen && !dialog.open) {
+      setEndOutcome('victory');
+      setEndNote('');
+      dialog.showModal();
+    } else if (!endOpen && dialog.open) {
+      dialog.close();
+    }
+  }, [endOpen]);
+
+  const handleConfirmEndScenario = (e: React.FormEvent) => {
+    e.preventDefault();
+    const now = Date.now();
+    const trimmedNote = endNote.trim().slice(0, 240);
+    onEndScenarioRecap?.(trimmedNote);
+    onMutate((prev) => ({
+      ...prev,
+      scenarioActive: false,
+      tvMode: prev.autoSwitchModes ? 'showdown' : prev.tvMode,
+      lastSfx: {
+        id: uid('sfx'),
+        sfxId: endOutcome === 'victory' ? 'victory_fanfare' : 'exhaust_bell',
+        triggeredBy: 'TV Host',
+        at: now,
+      },
+      showdown: {
+        kind: 'scenario_complete',
+        startedAt: now,
+        winnerTitle: endOutcome === 'victory' ? 'Victory!' : 'Defeat',
+      },
+    }));
+    setEndOpen(false);
+  };
 
   const playerMap = useMemo(() => {
     const map = new Map<string, Player>();
@@ -444,7 +528,7 @@ export const CombatWarRoom: React.FC<CombatWarRoomProps> = ({
           <button
             type="button"
             onClick={handleNextRound}
-            className="fh-focus-ring flex items-center gap-2 rounded-lg px-5 py-3 text-sm font-black uppercase tracking-[0.14em] transition-transform hover:scale-[1.03] active:scale-[0.98]"
+            className="fh-focus-ring flex items-center gap-2 rounded-lg px-4 py-2.5 text-sm font-black uppercase tracking-[0.12em] transition-transform hover:scale-[1.03] active:scale-[0.98]"
             style={{
               backgroundColor: 'var(--fh-accent)',
               color: 'var(--fh-accent-ink)',
@@ -453,6 +537,22 @@ export const CombatWarRoom: React.FC<CombatWarRoomProps> = ({
           >
             <span>Next Round</span>
             <ArrowRight className="h-4 w-4 stroke-[3]" aria-hidden="true" />
+          </button>
+
+          {/* End Scenario Button */}
+          <button
+            type="button"
+            onClick={() => setEndOpen(true)}
+            title="Finish scenario (Victory / Defeat) & reveal finale"
+            className="fh-focus-ring flex items-center gap-1.5 rounded-lg border px-3.5 py-2.5 text-xs font-black uppercase tracking-[0.12em] transition-transform hover:scale-[1.03] active:scale-[0.98]"
+            style={{
+              borderColor: 'var(--fh-border-strong)',
+              backgroundColor: 'var(--fh-surface-2)',
+              color: 'var(--fh-warning)',
+            }}
+          >
+            <Flag className="h-4 w-4" aria-hidden="true" />
+            <span>End Scenario</span>
           </button>
         </div>
       </header>
@@ -1196,6 +1296,148 @@ export const CombatWarRoom: React.FC<CombatWarRoomProps> = ({
           ))}
         </div>
       </section>
+
+      {/* Native <dialog> End Scenario Modal */}
+      <dialog
+        ref={endDialogRef}
+        aria-labelledby={endTitleId}
+        onClose={() => setEndOpen(false)}
+        className="m-auto w-[min(30rem,calc(100vw-2rem))] overflow-visible border-0 bg-transparent p-0 shadow-none backdrop:bg-black/75 backdrop:backdrop-blur-sm"
+      >
+        <div
+          className="fh-panel max-h-[90dvh] overflow-y-auto overscroll-contain p-6"
+          style={{ backgroundColor: 'var(--fh-surface)', color: 'var(--fh-text)' }}
+        >
+          <div className="mb-4 flex items-center justify-between gap-3">
+            <div>
+              <p
+                className="text-[0.65rem] font-bold uppercase tracking-[0.24em]"
+                style={{ color: 'var(--fh-accent)' }}
+              >
+                Scenario #{room.scenarioNumber} &middot; Round {room.round}
+              </p>
+              <h2
+                id={endTitleId}
+                className="fh-display text-xl font-black uppercase tracking-wider"
+                style={{ color: 'var(--fh-text-heading)' }}
+              >
+                End Scenario
+              </h2>
+            </div>
+            <button
+              type="button"
+              onClick={() => setEndOpen(false)}
+              aria-label="Close end scenario dialog"
+              className="fh-focus-ring flex h-8 w-8 items-center justify-center rounded-md border"
+              style={{
+                borderColor: 'var(--fh-border)',
+                backgroundColor: 'var(--fh-surface-2)',
+                color: 'var(--fh-text-muted)',
+              }}
+            >
+              <X className="h-4 w-4" />
+            </button>
+          </div>
+
+          <form onSubmit={handleConfirmEndScenario} className="flex flex-col gap-4">
+            <div className="grid grid-cols-2 gap-3" role="group" aria-label="Scenario outcome">
+              <button
+                type="button"
+                onClick={() => setEndOutcome('victory')}
+                aria-pressed={endOutcome === 'victory'}
+                className="fh-focus-ring flex flex-col items-center gap-1.5 rounded-lg border p-4 transition-all"
+                style={{
+                  borderColor: endOutcome === 'victory' ? 'var(--fh-success)' : 'var(--fh-border)',
+                  backgroundColor:
+                    endOutcome === 'victory'
+                      ? 'color-mix(in srgb, var(--fh-success) 20%, var(--fh-surface-2))'
+                      : 'var(--fh-surface-2)',
+                  color: endOutcome === 'victory' ? 'var(--fh-success)' : 'var(--fh-text-muted)',
+                  boxShadow:
+                    endOutcome === 'victory'
+                      ? '0 0 20px color-mix(in srgb, var(--fh-success) 32%, transparent)'
+                      : 'none',
+                }}
+              >
+                <Trophy className="h-7 w-7" />
+                <span className="fh-display text-base font-black uppercase tracking-wider">
+                  Victory
+                </span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setEndOutcome('defeat')}
+                aria-pressed={endOutcome === 'defeat'}
+                className="fh-focus-ring flex flex-col items-center gap-1.5 rounded-lg border p-4 transition-all"
+                style={{
+                  borderColor: endOutcome === 'defeat' ? 'var(--fh-danger)' : 'var(--fh-border)',
+                  backgroundColor:
+                    endOutcome === 'defeat'
+                      ? 'color-mix(in srgb, var(--fh-danger) 20%, var(--fh-surface-2))'
+                      : 'var(--fh-surface-2)',
+                  color: endOutcome === 'defeat' ? 'var(--fh-danger)' : 'var(--fh-text-muted)',
+                  boxShadow:
+                    endOutcome === 'defeat'
+                      ? '0 0 20px color-mix(in srgb, var(--fh-danger) 32%, transparent)'
+                      : 'none',
+                }}
+              >
+                <ShieldAlert className="h-7 w-7" />
+                <span className="fh-display text-base font-black uppercase tracking-wider">
+                  Defeat
+                </span>
+              </button>
+            </div>
+
+            <div>
+              <label
+                htmlFor="end-scenario-note"
+                className="mb-1 block text-xs font-bold uppercase tracking-wider"
+                style={{ color: 'var(--fh-text-muted)' }}
+              >
+                Recap Note (Optional)
+              </label>
+              <textarea
+                id="end-scenario-note"
+                rows={2}
+                maxLength={240}
+                placeholder="Memorable crits, final-round escape, loot haul..."
+                value={endNote}
+                onChange={(e) => setEndNote(e.target.value)}
+                className="w-full rounded-md border px-3 py-2 text-sm"
+                style={{
+                  borderColor: 'var(--fh-border)',
+                  backgroundColor: 'var(--fh-surface-2)',
+                  color: 'var(--fh-text-heading)',
+                }}
+              />
+            </div>
+
+            <div className="flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setEndOpen(false)}
+                className="fh-focus-ring rounded-md border px-4 py-2 text-sm font-semibold"
+                style={{ borderColor: 'var(--fh-border)', color: 'var(--fh-text-muted)' }}
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                className="fh-focus-ring rounded-md px-5 py-2 text-sm font-black uppercase tracking-wider"
+                style={{
+                  backgroundColor:
+                    endOutcome === 'victory' ? 'var(--fh-success)' : 'var(--fh-danger)',
+                  color: '#07111a',
+                }}
+              >
+                Reveal {endOutcome === 'victory' ? 'Victory' : 'Defeat'}
+              </button>
+            </div>
+          </form>
+        </div>
+      </dialog>
     </div>
   );
 };
