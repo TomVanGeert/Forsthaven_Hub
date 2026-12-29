@@ -5,22 +5,22 @@
       "description": "Per-player combat and loot telemetry counters.",
       "type": "object",
       "properties": {
-        "crits": { "type": "number", "description": "Critical hits rolled." },
-        "nulls": { "type": "number", "description": "Null modifiers rolled." },
-        "loot": { "type": "number", "description": "Loot tokens collected." },
-        "kills": { "type": "number", "description": "Enemies defeated." },
-        "doors": { "type": "number", "description": "Doors opened." },
-        "exhausts": { "type": "number", "description": "Times exhausted." },
-        "biggestHit": { "type": "number", "description": "Highest single attack damage." }
+        "crits": { "type": "integer", "minimum": 0, "maximum": 9999 },
+        "nulls": { "type": "integer", "minimum": 0, "maximum": 9999 },
+        "loot": { "type": "integer", "minimum": 0, "maximum": 9999 },
+        "kills": { "type": "integer", "minimum": 0, "maximum": 9999 },
+        "doors": { "type": "integer", "minimum": 0, "maximum": 9999 },
+        "exhausts": { "type": "integer", "minimum": 0, "maximum": 9999 },
+        "biggestHit": { "type": "integer", "minimum": 0, "maximum": 9999 }
       },
       "required": ["crits", "nulls", "loot", "kills", "doors", "exhausts", "biggestHit"]
     },
     "Player": {
       "title": "Player",
-      "description": "Party member seated in a Frosthaven War Room.",
+      "description": "Party member seated in a Frosthaven War Room (/rooms/{roomCode}/players/{playerId}).",
       "type": "object",
       "properties": {
-        "id": { "type": "string", "maxLength": 64 },
+        "id": { "type": "string", "minLength": 1, "maxLength": 64 },
         "uid": { "type": "string", "maxLength": 128 },
         "name": { "type": "string", "maxLength": 60 },
         "classTitle": { "type": "string", "maxLength": 60 },
@@ -30,40 +30,52 @@
           "enum": ["blade", "rift", "shield", "bow", "flame", "frost", "skull", "crown"]
         },
         "stats": { "$ref": "#/entities/PlayerStats" },
-        "badges": { "type": "array", "maxItems": 32, "items": { "type": "string", "maxLength": 48 } },
-        "betPoints": { "type": "number" }
+        "badges": {
+          "type": "array",
+          "maxItems": 20,
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "enum": [
+              "null_magnet", "crit_machine", "loot_goblin", "breachmaster", "heavy_hitter",
+              "iron_wall", "first_to_fall", "slayer", "oracle_bettor", "frost_veteran"
+            ]
+          }
+        },
+        "betPoints": { "type": "integer", "minimum": -9999, "maximum": 99999 }
       },
       "required": ["id", "name", "classTitle", "color", "iconId", "stats", "badges", "betPoints"]
     },
     "InitiativeEntry": {
       "title": "Initiative Entry",
-      "description": "Hidden or revealed initiative slot for a player or enemy group.",
+      "description": "Hidden or revealed initiative slot (/rooms/{roomCode}/initiatives/{ownerId}).",
       "type": "object",
       "properties": {
-        "ownerId": { "type": "string", "maxLength": 64 },
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 64 },
         "kind": { "type": "string", "enum": ["player", "enemy"] },
         "label": { "type": "string", "maxLength": 60 },
         "color": { "type": "string", "maxLength": 32 },
-        "value": { "type": ["number", "null"] },
+        "value": { "type": ["integer", "null"], "minimum": 0, "maximum": 99 },
         "locked": { "type": "boolean" }
       },
       "required": ["ownerId", "kind", "label", "color", "value", "locked"]
     },
     "BossCard": {
       "title": "Boss or Enemy Card",
-      "description": "Tracked boss, elite, or normal monster group in combat.",
+      "description": "Tracked boss, elite, or normal monster group (/rooms/{roomCode}/bosses/{bossId}).",
       "type": "object",
       "properties": {
-        "id": { "type": "string", "maxLength": 64 },
+        "id": { "type": "string", "minLength": 1, "maxLength": 64 },
         "name": { "type": "string", "maxLength": 80 },
         "rank": { "type": "string", "enum": ["boss", "elite", "normal"] },
-        "hp": { "type": "number" },
-        "maxHp": { "type": "number" },
-        "shield": { "type": "number" },
-        "retaliate": { "type": "number" },
+        "hp": { "type": "integer", "minimum": 0, "maximum": 9999 },
+        "maxHp": { "type": "integer", "minimum": 1, "maximum": 9999 },
+        "shield": { "type": "integer", "minimum": 0, "maximum": 99 },
+        "retaliate": { "type": "integer", "minimum": 0, "maximum": 99 },
         "conditions": {
           "type": "array",
           "maxItems": 12,
+          "uniqueItems": true,
           "items": {
             "type": "string",
             "enum": [
@@ -72,7 +84,7 @@
             ]
           }
         },
-        "initiative": { "type": ["number", "null"] },
+        "initiative": { "type": ["integer", "null"], "minimum": 0, "maximum": 99 },
         "color": { "type": "string", "maxLength": 32 },
         "standee": { "type": "string", "maxLength": 24 }
       },
@@ -83,29 +95,29 @@
       "description": "Frosthaven outpost resources, herbs, morale, defense, and season.",
       "type": "object",
       "properties": {
-        "lumber": { "type": "number" },
-        "metal": { "type": "number" },
-        "hide": { "type": "number" },
-        "gold": { "type": "number" },
+        "lumber": { "type": "integer", "minimum": 0, "maximum": 9999 },
+        "metal": { "type": "integer", "minimum": 0, "maximum": 9999 },
+        "hide": { "type": "integer", "minimum": 0, "maximum": 9999 },
+        "gold": { "type": "integer", "minimum": 0, "maximum": 999999 },
         "herbs": {
           "type": "object",
           "properties": {
-            "arrowvine": { "type": "number" },
-            "axenut": { "type": "number" },
-            "corpsecap": { "type": "number" },
-            "flamefruit": { "type": "number" },
-            "rockroot": { "type": "number" },
-            "snowthistle": { "type": "number" }
+            "arrowvine": { "type": "integer", "minimum": 0, "maximum": 9999 },
+            "axenut": { "type": "integer", "minimum": 0, "maximum": 9999 },
+            "corpsecap": { "type": "integer", "minimum": 0, "maximum": 9999 },
+            "flamefruit": { "type": "integer", "minimum": 0, "maximum": 9999 },
+            "rockroot": { "type": "integer", "minimum": 0, "maximum": 9999 },
+            "snowthistle": { "type": "integer", "minimum": 0, "maximum": 9999 }
           },
           "required": ["arrowvine", "axenut", "corpsecap", "flamefruit", "rockroot", "snowthistle"]
         },
-        "morale": { "type": "number" },
-        "prosperity": { "type": "number" },
-        "inspiration": { "type": "number" },
-        "soldiers": { "type": "number" },
-        "guards": { "type": "number" },
-        "defense": { "type": "number" },
-        "week": { "type": "number" },
+        "morale": { "type": "integer", "minimum": -10, "maximum": 99 },
+        "prosperity": { "type": "integer", "minimum": 0, "maximum": 99 },
+        "inspiration": { "type": "integer", "minimum": 0, "maximum": 999 },
+        "soldiers": { "type": "integer", "minimum": 0, "maximum": 99 },
+        "guards": { "type": "integer", "minimum": 0, "maximum": 99 },
+        "defense": { "type": "integer", "minimum": 0, "maximum": 999 },
+        "week": { "type": "integer", "minimum": 0, "maximum": 999 },
         "season": { "type": "string", "enum": ["winter", "summer"] }
       },
       "required": [
@@ -116,48 +128,48 @@
     },
     "SideBet": {
       "title": "Side Bet",
-      "description": "Table side-bet wager placed by a player.",
+      "description": "Table side-bet wager (/rooms/{roomCode}/bets/{betId}).",
       "type": "object",
       "properties": {
-        "id": { "type": "string", "maxLength": 64 },
+        "id": { "type": "string", "minLength": 1, "maxLength": 64 },
         "category": {
           "type": "string",
           "enum": ["first_exhaust", "most_loot", "most_nulls", "most_kills", "round_bracket", "scenario_outcome"]
         },
-        "bettorId": { "type": "string", "maxLength": 64 },
-        "pick": { "type": "string", "maxLength": 64 },
+        "bettorId": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "pick": { "type": "string", "minLength": 1, "maxLength": 64 },
         "pickLabel": { "type": "string", "maxLength": 80 },
         "status": { "type": "string", "enum": ["open", "won", "lost"] },
-        "points": { "type": "number" },
-        "createdAt": { "type": "number" }
+        "points": { "type": "integer", "minimum": 0, "maximum": 999 },
+        "createdAt": { "type": "integer", "minimum": 0, "maximum": 9999999999999 }
       },
       "required": ["id", "category", "bettorId", "pick", "pickLabel", "status", "points", "createdAt"]
     },
     "VoteBallot": {
       "title": "Vote Ballot",
-      "description": "Post-scenario MVP and Fail Award ballot.",
+      "description": "Post-scenario MVP and Fail Award ballot (/rooms/{roomCode}/votes/{voterId}).",
       "type": "object",
       "properties": {
-        "voterId": { "type": "string", "maxLength": 64 },
-        "mvpPlayerId": { "type": "string", "maxLength": 64 },
-        "failPlayerId": { "type": "string", "maxLength": 64 },
-        "submittedAt": { "type": "number" }
+        "voterId": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "mvpPlayerId": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "failPlayerId": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "submittedAt": { "type": "integer", "minimum": 0, "maximum": 9999999999999 }
       },
       "required": ["voterId", "mvpPlayerId", "failPlayerId", "submittedAt"]
     },
     "ScenarioLogEntry": {
       "title": "Scenario Log Entry",
-      "description": "Completed scenario summary archived in room history.",
+      "description": "Completed scenario summary (/rooms/{roomCode}/history/{entryId}).",
       "type": "object",
       "properties": {
-        "id": { "type": "string", "maxLength": 64 },
-        "scenarioNumber": { "type": "number" },
+        "id": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "scenarioNumber": { "type": "integer", "minimum": 0, "maximum": 999 },
         "name": { "type": "string", "maxLength": 160 },
         "outcome": { "type": "string", "enum": ["victory", "defeat"] },
-        "rounds": { "type": "number" },
+        "rounds": { "type": "integer", "minimum": 0, "maximum": 200 },
         "mvpName": { "type": "string", "maxLength": 60 },
         "failName": { "type": "string", "maxLength": 60 },
-        "totalLoot": { "type": "number" },
+        "totalLoot": { "type": "integer", "minimum": 0, "maximum": 99999 },
         "notes": { "type": "string", "maxLength": 500 },
         "dateIso": { "type": "string", "maxLength": 40 }
       },
@@ -177,21 +189,21 @@
           ]
         },
         "triggeredBy": { "type": "string", "maxLength": 60 },
-        "at": { "type": "number" }
+        "at": { "type": "integer", "minimum": 0 }
       },
       "required": ["id", "sfxId", "triggeredBy", "at"]
     },
     "ToastEvent": {
       "title": "Toast Event",
-      "description": "Ephemeral notification banner displayed on the TV dashboard.",
+      "description": "Ephemeral notification banner (/rooms/{roomCode}/toasts/{toastId}).",
       "type": "object",
       "properties": {
-        "id": { "type": "string", "maxLength": 64 },
+        "id": { "type": "string", "minLength": 1, "maxLength": 64 },
         "kind": { "type": "string", "enum": ["badge", "stat", "sfx", "bet", "system"] },
         "title": { "type": "string", "maxLength": 100 },
         "subtitle": { "type": "string", "maxLength": 180 },
         "color": { "type": "string", "maxLength": 32 },
-        "at": { "type": "number" }
+        "at": { "type": "integer", "minimum": 0 }
       },
       "required": ["id", "kind", "title", "subtitle", "at"]
     },
@@ -207,8 +219,8 @@
             "bet_reveal", "mvp_reveal", "scenario_complete"
           ]
         },
-        "startedAt": { "type": "number" },
-        "countdownEndAt": { "type": "number" },
+        "startedAt": { "type": "integer", "minimum": 0, "maximum": 9999999999999 },
+        "countdownEndAt": { "type": "integer", "minimum": 0, "maximum": 9999999999999 },
         "winnerTitle": { "type": "string", "maxLength": 80 },
         "winnerName": { "type": "string", "maxLength": 160 },
         "failName": { "type": "string", "maxLength": 80 }
@@ -221,34 +233,34 @@
       "type": "object",
       "properties": {
         "muted": { "type": "boolean" },
-        "masterVolume": { "type": "number" },
-        "sfxVolume": { "type": "number" },
+        "masterVolume": { "type": "number", "minimum": 0, "maximum": 1 },
+        "sfxVolume": { "type": "number", "minimum": 0, "maximum": 1 },
         "ambientVolumes": {
           "type": "object",
           "properties": {
-            "blizzard": { "type": "number" },
-            "hearth": { "type": "number" },
-            "cavern": { "type": "number" },
-            "war_drums": { "type": "number" },
-            "meadow": { "type": "number" }
+            "blizzard": { "type": "number", "minimum": 0, "maximum": 1 },
+            "hearth": { "type": "number", "minimum": 0, "maximum": 1 },
+            "cavern": { "type": "number", "minimum": 0, "maximum": 1 },
+            "war_drums": { "type": "number", "minimum": 0, "maximum": 1 },
+            "meadow": { "type": "number", "minimum": 0, "maximum": 1 }
           },
           "required": ["blizzard", "hearth", "cavern", "war_drums", "meadow"]
         },
-        "sfxCooldownSec": { "type": "number" }
+        "sfxCooldownSec": { "type": "number", "minimum": 0, "maximum": 60 }
       },
       "required": ["muted", "masterVolume", "sfxVolume", "ambientVolumes", "sfxCooldownSec"]
     },
     "Room": {
-      "title": "Frosthaven War Room",
-      "description": "Shared real-time tabletop state for a Frosthaven session, keyed by normalized roomCode (e.g., FH-K7P9M2).",
+      "title": "Frosthaven War Room (Root Document)",
+      "description": "Shared scalar and fixed-key state for a Frosthaven session, keyed by normalized roomCode (e.g., FH-K7P9M2). Variable-length lists live in validated subcollections.",
       "type": "object",
       "properties": {
         "roomCode": {
           "type": "string",
           "description": "Normalized room code matching document ID.",
-          "minLength": 8,
-          "maxLength": 16,
-          "pattern": "^[A-Z0-9-]{8,16}$"
+          "minLength": 9,
+          "maxLength": 9,
+          "pattern": "^FH-[23456789ABCDEFGHJKLMNPQRSTUVWXYZ]{6}$"
         },
         "hostUid": {
           "type": "string",
@@ -262,14 +274,20 @@
           "maxItems": 16,
           "items": { "type": "string", "maxLength": 128 }
         },
-        "updatedAt": { "type": "number", "description": "Epoch millisecond timestamp of last update." },
-        "version": { "type": "number", "description": "Monotonic room revision counter." },
+        "bannedUids": {
+          "type": "array",
+          "description": "Unique Firebase Auth UIDs kicked/banned by the host (max 64).",
+          "maxItems": 64,
+          "items": { "type": "string", "maxLength": 128 }
+        },
+        "updatedAt": { "type": "integer", "description": "Epoch ms timestamp of last update." },
+        "version": { "type": "integer", "minimum": 1, "maximum": 100000000 },
         "theme": { "type": "string", "enum": ["glacial", "hearth", "cartography", "nightfall"] },
         "tvMode": { "type": "string", "enum": ["combat", "boss", "outpost", "cinema", "showdown"] },
         "autoSwitchModes": { "type": "boolean" },
-        "scenarioNumber": { "type": "number" },
+        "scenarioNumber": { "type": "integer", "minimum": 0, "maximum": 999 },
         "scenarioTitle": { "type": "string", "maxLength": 160 },
-        "round": { "type": "number" },
+        "round": { "type": "integer", "minimum": 0, "maximum": 200 },
         "scenarioActive": { "type": "boolean" },
         "elements": {
           "type": "object",
@@ -283,33 +301,53 @@
           },
           "required": ["fire", "ice", "air", "earth", "light", "dark"]
         },
-        "players": { "type": "array", "maxItems": 12, "items": { "$ref": "#/entities/Player" } },
-        "initiatives": { "type": "array", "maxItems": 32, "items": { "$ref": "#/entities/InitiativeEntry" } },
         "initiativePhase": { "type": "string", "enum": ["hidden", "countdown", "revealed"] },
-        "bosses": { "type": "array", "maxItems": 32, "items": { "$ref": "#/entities/BossCard" } },
         "outpost": { "$ref": "#/entities/OutpostState" },
-        "bets": { "type": "array", "maxItems": 120, "items": { "$ref": "#/entities/SideBet" } },
-        "votes": { "type": "object", "maxProperties": 20 },
         "votePhase": { "type": "string", "enum": ["closed", "open", "revealed"] },
-        "history": { "type": "array", "maxItems": 200, "items": { "$ref": "#/entities/ScenarioLogEntry" } },
         "lastSfx": { "type": ["object", "null"] },
-        "activeToasts": { "type": "array", "maxItems": 20, "items": { "$ref": "#/entities/ToastEvent" } },
         "showdown": { "$ref": "#/entities/ShowdownState" },
         "audio": { "$ref": "#/entities/AudioSettings" }
       },
       "required": [
-        "roomCode", "hostUid", "memberUids", "updatedAt", "version",
+        "roomCode", "hostUid", "memberUids", "bannedUids", "updatedAt", "version",
         "theme", "tvMode", "autoSwitchModes", "scenarioNumber", "scenarioTitle",
-        "round", "scenarioActive", "elements", "players", "initiatives",
-        "initiativePhase", "bosses", "outpost", "bets", "votes", "votePhase",
-        "history", "lastSfx", "activeToasts", "showdown", "audio"
+        "round", "scenarioActive", "elements", "initiativePhase",
+        "outpost", "votePhase", "lastSfx", "showdown", "audio"
       ]
     }
   },
   "firestore": {
     "/rooms/{roomCode}": {
       "schema": "Room",
-      "description": "Shared Frosthaven War Room documents indexed by normalized room code (e.g., FH-4821)."
+      "description": "Root Frosthaven War Room document indexed by normalized room code (e.g., FH-K7P9M2)."
+    },
+    "/rooms/{roomCode}/players/{playerId}": {
+      "schema": "Player",
+      "description": "Party roster and live stats subcollection."
+    },
+    "/rooms/{roomCode}/initiatives/{ownerId}": {
+      "schema": "InitiativeEntry",
+      "description": "Player and enemy initiative entries."
+    },
+    "/rooms/{roomCode}/bosses/{bossId}": {
+      "schema": "BossCard",
+      "description": "Tracked boss, elite, and normal monster cards."
+    },
+    "/rooms/{roomCode}/bets/{betId}": {
+      "schema": "SideBet",
+      "description": "Side-bet wagers placed during the scenario."
+    },
+    "/rooms/{roomCode}/votes/{voterId}": {
+      "schema": "VoteBallot",
+      "description": "Post-scenario MVP and Fail Award ballots."
+    },
+    "/rooms/{roomCode}/history/{entryId}": {
+      "schema": "ScenarioLogEntry",
+      "description": "Completed scenario chronicle entries."
+    },
+    "/rooms/{roomCode}/toasts/{toastId}": {
+      "schema": "ToastEvent",
+      "description": "Ephemeral TV toast notifications."
     }
   }
 }
